@@ -2,6 +2,7 @@
 #include "acc/cli.hpp"
 #include "acc/project.hpp"
 #include "acc/util.hpp"
+#include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <iostream>
@@ -61,6 +62,33 @@ int main() {
     assert(options.compiler_args.size() == 1);
     assert(options.compiler_args.front() == "src/main.c");
   }
+  {
+    auto options = parse({"acc", "--build", "--build-system", "ninja",
+                          "--build-dir", "out", "--target", "demo", "--jobs", "3"});
+    assert(options.build_project);
+    assert(options.build_system == "ninja");
+    assert(options.build_dir == "out");
+    assert(options.target == "demo");
+    assert(options.jobs == 3);
+    const auto command = acc::project_build_command(options);
+    assert((command == std::vector<std::string>{"ninja", "-C", "out", "-j", "3", "demo"}));
+  }
+  {
+    auto options = parse({"acc", "-Aall", "--build", "--build-system", "cmake",
+                          "--build-dir", "cmake-out", "--target", "app", "--config", "Release"});
+    assert(options.mode == acc::AgentMode::All);
+    assert(options.build_project);
+    assert(options.compiler_args.empty());
+    const auto command = acc::project_build_command(options);
+    assert((command == std::vector<std::string>{"cmake", "--build", "cmake-out",
+                                                 "--target", "app", "--config", "Release"}));
+  }
+  {
+    auto options = parse({"acc", "--build", "--build-system", "make", "--build-dir", "out",
+                          "--target", "install", "--jobs", "3", "--verbose"});
+    const auto command = acc::project_build_command(options);
+    assert((command == std::vector<std::string>{"make", "-C", "out", "-j3", "V=1", "install"}));
+  }
 
   assert(acc::timestamp_id().size() >= 18);
   assert(acc::quote_for_display("a'b") == "'a'\\''b'");
@@ -79,7 +107,10 @@ int main() {
   acc::AgentResult patch;
   patch.summary = "Unit test patch";
   patch.patches.push_back({"sample.c", "int answer(void) { return 2; }\n"});
-  acc::apply_patches(patch, temp, true, "unit-test");
+  const std::vector<std::filesystem::path> allowed_sources{source};
+  const auto preview = acc::preview_patches(patch, temp, allowed_sources);
+  assert(preview.find("+int answer(void) { return 2; }") != std::string::npos);
+  acc::apply_patches(patch, temp, true, "unit-test", allowed_sources);
   assert(acc::read_text_file(source) == "int answer(void) { return 2; }\n");
   acc::rollback_latest(temp, "unit-test");
   assert(acc::read_text_file(source) == "int answer(void) { return 1; }\n");
@@ -88,12 +119,47 @@ int main() {
   try {
     acc::AgentResult unsafe;
     unsafe.patches.push_back({"../outside.c", "int bad;\n"});
-    acc::apply_patches(unsafe, temp, true, "unsafe-test");
+    acc::apply_patches(unsafe, temp, true, "unsafe-test", allowed_sources);
   } catch (const std::exception&) {
     traversal_rejected = true;
   }
   assert(traversal_rejected);
   assert(acc::read_text_file(source) == "int answer(void) { return 1; }\n");
+
+  const auto unlisted = temp / "unlisted.c";
+  acc::write_text_file_atomic(unlisted, "int untouched(void) { return 7; }\n");
+  bool unlisted_rejected = false;
+  try {
+    acc::AgentResult outside_context;
+    outside_context.patches.push_back({"unlisted.c", "int untouched(void) { return 0; }\n"});
+    acc::apply_patches(outside_context, temp, true, "unlisted-test", allowed_sources);
+  } catch (const std::exception&) {
+    unlisted_rejected = true;
+  }
+  assert(unlisted_rejected);
+  assert(acc::read_text_file(unlisted) == "int untouched(void) { return 7; }\n");
+
+  const auto database = temp / "compile_commands.json";
+  const std::string compile_db =
+    "[{\"directory\":\"" + temp.generic_string() + "\","
+    "\"arguments\":[\"clang\",\"-DUNIT_CONTEXT=1\",\"-Iinclude\",\"-c\",\"sample.c\"],"
+    "\"file\":\"sample.c\"},"
+    "{\"directory\":\"" + temp.generic_string() + "\","
+    "\"command\":\"clang -DUNIT_COMMAND='two words' -c sample.c\","
+    "\"file\":\"sample.c\"}]";
+  acc::write_text_file_atomic(database, compile_db);
+  const auto original_cwd = std::filesystem::current_path();
+  std::filesystem::current_path(temp);
+  acc::CliOptions context_options;
+  const auto context = acc::collect_project_context(context_options);
+  std::filesystem::current_path(original_cwd);
+  assert(context.compilation_database.find("UNIT_CONTEXT") != std::string::npos);
+  assert(context.compilation_database.find("UNIT_COMMAND") != std::string::npos);
+  assert(context.compilation_database.find("two words") != std::string::npos);
+  assert(context.compilation_database.find("TU sample.c") != std::string::npos);
+  assert(std::find(context.source_files.begin(), context.source_files.end(),
+                   std::filesystem::weakly_canonical(source)) != context.source_files.end());
+
   std::filesystem::remove_all(temp);
 
   std::cout << "ACC unit tests passed.\n";

@@ -9,7 +9,6 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-#include <unistd.h>
 
 namespace acc {
 namespace {
@@ -71,9 +70,11 @@ void initialize_project() {
   const auto project_file = config_dir / "project.toml";
   if (!std::filesystem::exists(project_file)) {
     write_text_file_atomic(project_file,
-      "schema_version = 1\n"
+      "schema_version = 2\n"
       "name = \"" + root.filename().string() + "\"\n"
-      "context_documents = [\"AGENT.md\", \"README.md\"]\n");
+      "context_documents = [\"AGENT.md\", \"README.md\"]\n"
+      "build_system = \"cmake\"\n"
+      "build_dir = \"build\"\n");
   }
   std::cout << "ACC project initialized at " << config_dir.string() << '\n';
 }
@@ -115,19 +116,61 @@ void save_report(const std::filesystem::path& root, const std::string& id,
   write_text_file_atomic(root / ".acc" / "reports" / (id + ".txt"), content);
 }
 
+std::string process_diagnostics(const ProcessResult& result) {
+  std::string text = result.error;
+  if (!result.error.empty() && !result.output.empty()) text += '\n';
+  text += result.output;
+  if (result.timed_out) text += "\nACC: process timed out.\n";
+  return text;
+}
+
+ProcessResult run_project_build(const CliOptions& options) {
+  const auto command = project_build_command(options);
+  if (options.verbose) {
+    std::cerr << "[ACC] Build command:";
+    for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
+    std::cerr << '\n';
+  }
+  return run_process(command, std::chrono::seconds(0), true);
+}
+
+ProcessResult run_compiler_build(const std::string& compiler,
+                                 const std::vector<std::string>& args) {
+  std::vector<std::string> command{compiler};
+  command.insert(command.end(), args.begin(), args.end());
+  return run_process(command, std::chrono::seconds(0), true);
+}
+
+bool is_mutating_mode(AgentMode mode) {
+  return mode == AgentMode::All || mode == AgentMode::Backup || mode == AgentMode::Fix ||
+         mode == AgentMode::CommentOnly || mode == AgentMode::Refactor ||
+         mode == AgentMode::Optimize || mode == AgentMode::Prompt;
+}
+
 int run_agent_workflow(const CliOptions& options, const Config& config, const std::string& compiler) {
   const auto root = project_root();
   const auto session = timestamp_id();
   ProjectContext context = collect_project_context(options);
   int diagnostic_exit = 0;
-  std::string diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit);
-  const bool mutating = options.mode == AgentMode::All || options.mode == AgentMode::Backup ||
-      options.mode == AgentMode::Fix || options.mode == AgentMode::CommentOnly ||
-      options.mode == AgentMode::Refactor || options.mode == AgentMode::Optimize || options.mode == AgentMode::Prompt;
+  std::string diagnostics;
+
+  if (options.build_project) {
+    std::cout << "[ACC] Running initial " << options.build_system << " project build...\n";
+    const auto initial_build = run_project_build(options);
+    emit_process_result(initial_build, true);
+    diagnostic_exit = initial_build.exit_code;
+    diagnostics = process_diagnostics(initial_build);
+  } else {
+    diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit);
+  }
+
+  const bool mutating = is_mutating_mode(options.mode);
   std::string report = "ACC session " + session + "\nMode: " + mode_name(options.mode) + "\n";
+  report += "Build mode: " + std::string(options.build_project ? options.build_system : "compiler driver") + "\n";
 
   if (!mutating) {
-    const AgentResult result = ask_agent(config, options, diagnostics, context.documents + context.sources, root);
+    const std::string project_context = context.documents + context.compilation_database + context.sources;
+    const AgentResult result = ask_agent(config, options, diagnostics, project_context, root);
     record_usage(result, root, session);
     std::cout << "ACC Agent — " << mode_name(options.mode) << "\n" << result.summary << '\n';
     for (const auto& note : result.notes) std::cout << "- " << note << '\n';
@@ -137,21 +180,26 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
   }
 
   for (int attempt = 1; attempt <= config.max_retries; ++attempt) {
-    std::cout << "[ACC] Diagnostic pass " << attempt << '/' << config.max_retries << "...\n";
+    std::cout << "[ACC] Agent repair pass " << attempt << '/' << config.max_retries << "...\n";
     if (options.verbose && !diagnostics.empty()) std::cout << diagnostics;
-    const AgentResult result = ask_agent(config, options, diagnostics, context.documents + context.sources, root);
+    const std::string current_context = context.documents + context.compilation_database + context.sources;
+    const AgentResult result = ask_agent(config, options, diagnostics, current_context, root);
     record_usage(result, root, session + "-" + std::to_string(attempt));
     std::cout << "[ACC] " << result.summary << '\n';
     for (const auto& note : result.notes) std::cout << "[ACC] " << note << '\n';
+    if (!result.patches.empty()) {
+      const auto preview = preview_patches(result, root, context.source_files);
+      std::cout << "[ACC] Proposed patch preview:\n" << preview;
+    }
     report += "\nAttempt " + std::to_string(attempt) + ": " + result.summary + "\n";
 
     if (result.patches.empty()) {
-      std::cout << "[ACC] Agent proposed no source changes. Running the requested compiler command.\n";
-      const auto build = run_process([&] { std::vector<std::string> v{compiler}; v.insert(v.end(), options.compiler_args.begin(), options.compiler_args.end()); return v; }(),
-                                       std::chrono::seconds(0), true);
-      emit_process_result(build, true);
-      report += "Final compiler exit: " + std::to_string(build.exit_code) + "\n";
+      std::cout << "[ACC] Agent proposed no source changes.\n";
+      report += "No patch was proposed. Initial verification exit: " + std::to_string(diagnostic_exit) + "\n";
       save_report(root, session, report);
+      if (options.build_project) return diagnostic_exit;
+      const auto build = run_compiler_build(compiler, options.compiler_args);
+      emit_process_result(build, true);
       return build.exit_code;
     }
 
@@ -169,46 +217,60 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
     }
     if (options.mode == AgentMode::CommentOnly) {
       for (const auto& patch : result.patches) {
-        auto target = patch.relative_path.is_absolute() ? patch.relative_path : root / patch.relative_path;
-        if (!path_is_within(root, target)) throw std::runtime_error("Comment-only patch outside project root rejected.");
+        const auto target = patch.relative_path.is_absolute() ? patch.relative_path : root / patch.relative_path;
+        if (!path_is_within(root, target))
+          throw std::runtime_error("Comment-only patch outside project root rejected.");
         const auto before = read_text_file(target, 1'000'001);
         if (!comments_only_change(before, patch.content))
-          throw std::runtime_error("ACC rejected -Acmt patch because non-comment code tokens changed: " + patch.relative_path.string());
+          throw std::runtime_error("ACC rejected -Acmt patch because non-comment code tokens changed: " +
+                                   patch.relative_path.string());
       }
     }
-    const bool make_backup = options.mode == AgentMode::Backup || (options.backup && config.backup_before_patch);
-    apply_patches(result, root, make_backup, session + "-" + std::to_string(attempt));
-    if (result.patches.empty()) break;
-    report += "Applied " + std::to_string(result.patches.size()) + " proposed patch(es).\n";
 
+    const bool make_backup = options.mode == AgentMode::Backup ||
+                             (options.backup && config.backup_before_patch);
+    apply_patches(result, root, make_backup, session + "-" + std::to_string(attempt), context.source_files);
+    report += "Applied " + std::to_string(result.patches.size()) + " proposed patch(es).\n";
     context = collect_project_context(options);
-    diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit);
-    if (diagnostic_exit == 0) {
-      std::vector<std::string> command{compiler};
-      command.insert(command.end(), options.compiler_args.begin(), options.compiler_args.end());
-      std::cout << "[ACC] Running final GCC/G++ build...\n";
-      const auto build = run_process(command, std::chrono::seconds(0), true);
+
+    if (options.build_project) {
+      std::cout << "[ACC] Verifying complete " << options.build_system << " project build...\n";
+      const auto build = run_project_build(options);
       emit_process_result(build, true);
+      diagnostic_exit = build.exit_code;
+      diagnostics = process_diagnostics(build);
       if (build.exit_code == 0) {
-        std::cout << "[ACC] Verified: compiler command completed successfully.\n";
-        report += "Verification: compiler exit 0.\n";
+        std::cout << "[ACC] Verified: project build completed successfully.\n";
+        report += "Project build verification: exit 0.\n";
         save_report(root, session, report);
         return 0;
       }
-      diagnostics = build.error;
-      if (!build.error.empty() && !build.output.empty()) diagnostics += "\n";
-      diagnostics += build.output;
-      diagnostic_exit = build.exit_code;
+    } else {
+      diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit);
+      if (diagnostic_exit == 0) {
+        std::cout << "[ACC] Running final GCC/G++ compile command...\n";
+        const auto build = run_compiler_build(compiler, options.compiler_args);
+        emit_process_result(build, true);
+        if (build.exit_code == 0) {
+          std::cout << "[ACC] Verified: compiler command completed successfully.\n";
+          report += "Compiler verification: exit 0.\n";
+          save_report(root, session, report);
+          return 0;
+        }
+        diagnostics = process_diagnostics(build);
+        diagnostic_exit = build.exit_code;
+      }
     }
+
     std::cout << "[ACC] Verification still reports problems; continuing with updated diagnostics.\n";
   }
 
-  std::cout << "[ACC] Repair limit reached. Running the original compiler command for final diagnostics.\n";
-  std::vector<std::string> command{compiler};
-  command.insert(command.end(), options.compiler_args.begin(), options.compiler_args.end());
-  const auto final_build = run_process(command, std::chrono::seconds(0), true);
+  std::cout << "[ACC] Repair limit reached. Running final verification.\n";
+  ProcessResult final_build;
+  if (options.build_project) final_build = run_project_build(options);
+  else final_build = run_compiler_build(compiler, options.compiler_args);
   emit_process_result(final_build, true);
-  report += "Repair limit reached. Final compiler exit: " + std::to_string(final_build.exit_code) + "\n";
+  report += "Repair limit reached. Final build exit: " + std::to_string(final_build.exit_code) + "\n";
   save_report(root, session, report);
   return final_build.exit_code;
 }
@@ -239,14 +301,27 @@ int main(int argc, char** argv) {
     if (options.report) { show_latest_report(root); return 0; }
     if (options.show_usage) { std::cout << usage_report(root); return 0; }
 
-    if (options.compiler_args.empty() && options.mode == AgentMode::None) {
+    if (options.compiler_args.empty() && options.mode == AgentMode::None && !options.build_project) {
       print_help(invoked);
       return 0;
     }
 
     Config config = load_config();
-    const std::string compiler = selected_compiler(options, config);
+    if (options.build_project && options.mode == AgentMode::None) {
+      const auto command = project_build_command(options);
+      if (options.verbose) {
+        std::cerr << "[ACC] Build command:";
+        for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
+        std::cerr << '\n';
+      }
+      const auto result = run_process(command, std::chrono::seconds(0), true);
+      emit_process_result(result, true);
+      return result.exit_code;
+    }
+
+    const std::string compiler = options.build_project ? std::string{} : selected_compiler(options, config);
     if (options.mode == AgentMode::None) {
+      if (options.build_project) throw std::runtime_error("Internal error: build mode dispatch failed.");
       std::vector<std::string> command{compiler};
       command.insert(command.end(), options.compiler_args.begin(), options.compiler_args.end());
       if (options.verbose) {

@@ -22,7 +22,7 @@
 
   <main>
     <section class="hero">
-      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.1.0</div>
+      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.2.0</div>
       <h1>Compile with clarity.<br><span>Engineer with context.</span></h1>
       <p class="lede">ACC extends the familiar GCC/G++ command-line workflow with an optional AI agent for diagnostics, project understanding, source repair, and verification.</p>
       <div class="hero-actions">
@@ -37,6 +37,7 @@
           <p><b>$</b> a++ -std=c++20 -O2 -o app main.cpp</p>
           <p class="muted">G++-compatible C++ compilation</p>
           <p><b>$</b> acc -Aall -o main main.c</p>
+          <p><b>$</b> acc -Aall --build --build-system cmake --build-dir build</p>
           <p class="success">[ACC] Diagnose → Understand → Repair → Verify</p>
         </div>
       </div>
@@ -73,14 +74,15 @@
         <article class="feature"><span class="feature-index">D</span><h3>Recovery history</h3><p>Keep backup sets, diffs, summaries, and rollback support for applied changes.</p></article>
         <article class="feature"><span class="feature-index">E</span><h3>Provider separation</h3><p>Keep provider settings outside repositories. AI is optional; compiler-only use needs no key.</p></article>
         <article class="feature"><span class="feature-index">F</span><h3>Termux first</h3><p>Developed and tested on Android ARM64 with a C++20 toolchain.</p></article>
+        <article class="feature"><span class="feature-index">G</span><h3>Project builds</h3><p>Build CMake, Ninja, and Make targets with compilation-database context and full-build verification.</p></article>
       </div>
     </section>
 
     <section class="section release">
       <div>
         <div class="eyebrow">03 / CURRENT RELEASE</div>
-        <h2>0.1.0 — Foundation</h2>
-        <p>The first implementation establishes the compiler driver, configuration, provider client, context collection, constrained patching, backups, rollback, and unit tests.</p>
+        <h2>0.2.0 — Project-aware builds</h2>
+        <p>The second release adds CMake/Ninja/Make project builds, compilation-database context, strict model output, source-context patch allow-lists, and full-build verification.</p>
       </div>
       <div class="release-list">
         <div><span class="status done">Implemented</span><span>GCC/G++ argument forwarding</span></div>
@@ -99,6 +101,6 @@
     </section>
   </main>
 
-  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.1.0</span></footer>
+  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.2.0</span></footer>
 </body>
 </html>

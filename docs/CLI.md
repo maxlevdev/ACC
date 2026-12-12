@@ -1,11 +1,26 @@
-# CLI Reference — 0.1.0
+# CLI Reference — 0.2.0
 
 ## Driver aliases
 
 - acc selects GCC.
 - a++ selects G++.
 
-ACC-owned options are consumed by ACC. Other arguments are forwarded. In particular, GCC's -v is passed through; use --verbose for ACC pipeline output.
+ACC-owned options are consumed by ACC. Other arguments are forwarded. In particular, GCC's -v is passed through; use --verbose for ACC pipeline output. --build runs a complete project build; combine it with an agent mode to repair and verify a full project.
+
+## Project build options
+
+- --build: run a project build; with an agent mode, build output drives the repair loop
+- --build-system cmake|ninja|make: select build tool (default cmake)
+- --build-dir DIR: build directory (default build)
+- --target NAME: optional build target
+- --config Debug|Release: CMake configuration
+- --jobs N: parallel jobs
+- --database PATH: explicit compile_commands.json; otherwise ACC checks the root and build directory
+
+Example:
+
+    cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+    acc -Aall --build --build-system cmake --build-dir build --target app --jobs 4
 
 ## Agent modes
 

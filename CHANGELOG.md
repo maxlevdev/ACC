@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — Project-aware build workflow
+
+- Added full project build execution through CMake, Ninja, and Make.
+- Added build directory, target, configuration, parallel-job, and compilation-database CLI options.
+- Added automatic discovery and bounded parsing of compile_commands.json, preferring arguments arrays and using a non-expanding lexer for command strings.
+- Added compilation flags and translation-unit metadata to bounded AI project context.
+- Added full project build diagnostics and same-command verification after proposed changes.
+- Added strict JSON Schema output and medium reasoning effort for supported GPT-OSS models; other configured models retain JSON Object mode.
+- Added source-context allow-list enforcement so a model cannot patch a file it was not given.
+- Added local diff previews before dry-run completion or interactive approval.
+- Added CMake build-mode end-to-end integration coverage, including repair, build, execution, usage accounting, and rollback.
+
 ## 0.1.0 — Foundation
 
 - Added GCC/G++-compatible driver entry points: acc and a++.

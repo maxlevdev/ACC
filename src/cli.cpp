@@ -53,6 +53,17 @@ CliOptions parse_cli(int argc, char** argv) {
     else if (arg == "--report") options.report = true;
     else if (arg == "--verbose") options.verbose = true;
     else if (arg == "--show-usage") options.show_usage = true;
+    else if (arg == "--build") options.build_project = true;
+    else if (arg == "--build-system") options.build_system = take_value(i, arg);
+    else if (arg == "--build-dir") options.build_dir = take_value(i, arg);
+    else if (arg == "--target") options.target = take_value(i, arg);
+    else if (arg == "--config") options.build_config = take_value(i, arg);
+    else if (arg == "--database") options.database = take_value(i, arg);
+    else if (arg == "--jobs") {
+      try { options.jobs = std::stoi(take_value(i, arg)); }
+      catch (...) { throw std::runtime_error("--jobs requires a positive integer"); }
+      if (options.jobs < 1 || options.jobs > 256) throw std::runtime_error("--jobs must be between 1 and 256");
+    }
     else if (arg == "--focus") options.focus = take_value(i, arg);
     else if (arg == "--scope") options.scope = take_value(i, arg);
     else if (arg == "--model") options.model = take_value(i, arg);
@@ -79,22 +90,32 @@ CliOptions parse_cli(int argc, char** argv) {
   else if (options.mode == AgentMode::None && !options.prompt.empty()) options.mode = AgentMode::Prompt;
   if (options.scope != "project" && options.scope != "file" && options.scope != "function")
     throw std::runtime_error("Invalid --scope. Use project, file, or function.");
+  if (options.build_system != "cmake" && options.build_system != "ninja" && options.build_system != "make")
+    throw std::runtime_error("Invalid --build-system. Use cmake, ninja, or make.");
   if (options.mode != AgentMode::None && options.compiler_args.empty() && !options.focus.empty())
     options.compiler_args.push_back(options.focus);
-  if (options.mode != AgentMode::None && options.compiler_args.empty() && options.focus.empty())
-    throw std::runtime_error("An AI mode requires source/build arguments or --focus FILE");
+  if (options.mode != AgentMode::None && options.compiler_args.empty() && options.focus.empty() && !options.build_project)
+    throw std::runtime_error("An AI mode requires source/build arguments, --focus FILE, or --build");
   return options;
 }
 
-void print_version() { std::cout << "ACC 0.1.0 (Agent + CC)\n"; }
+void print_version() { std::cout << "ACC 0.2.0 (Agent + CC)\n"; }
 void print_help(const std::string& invoked_as) {
   std::cout <<
-    "ACC — Agent + CC, version 0.1.0\n\n"
+    "ACC — Agent + CC, version 0.2.0\n\n"
     "Usage: " << invoked_as << " [ACC options] [GCC/G++ options] source...\n\n"
     "Compiler driver:\n"
     "  acc ...                    GCC-compatible C driver\n"
     "  a++ ...                    G++-compatible C++ driver\n"
     "  -o FILE, -c, -E, -S       Passed to GCC/G++\n\n"
+    "Project build mode:\n"
+    "  --build                    Run a full project build\n"
+    "  --build-system NAME        cmake, ninja, or make (default cmake)\n"
+    "  --build-dir DIR            Build directory (default build)\n"
+    "  --target NAME              Build a specific target\n"
+    "  --config NAME              CMake configuration (Debug/Release)\n"
+    "  --jobs N                   Parallel build jobs\n"
+    "  --database PATH            Explicit compile_commands.json path\n\n"
     "Agent modes:\n"
     "  -Aall                      Analyze, repair, and rebuild\n"
     "  -A.bak                     Repair with explicit backup-first policy\n"

@@ -183,12 +183,44 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
     {"model", model},
     {"temperature", 0.1},
     {"max_completion_tokens", config.max_completion_tokens},
-    {"response_format", {{"type", "json_object"}}},
     {"messages", json::array({
       {{"role", "system"}, {"content", system}},
       {{"role", "user"}, {"content", user.str()}}
     })}
   };
+  if (model == "openai/gpt-oss-20b" || model == "openai/gpt-oss-120b") {
+    request["reasoning_effort"] = "medium";
+    request["response_format"] = {
+      {"type", "json_schema"},
+      {"json_schema", {
+        {"name", "acc_agent_result"},
+        {"strict", true},
+        {"schema", {
+          {"type", "object"},
+          {"properties", {
+            {"summary", {{"type", "string"}}},
+            {"patches", {
+              {"type", "array"},
+              {"items", {
+                {"type", "object"},
+                {"properties", {
+                  {"path", {{"type", "string"}}},
+                  {"content", {{"type", "string"}}}
+                }},
+                {"required", json::array({"path", "content"})},
+                {"additionalProperties", false}
+              }}
+            }},
+            {"notes", {{"type", "array"}, {"items", {{"type", "string"}}}}}
+          }},
+          {"required", json::array({"summary", "patches", "notes"})},
+          {"additionalProperties", false}
+        }}
+      }}
+    };
+  } else {
+    request["response_format"] = {{"type", "json_object"}};
+  }
   std::string response_body;
   CURL* curl = curl_easy_init();
   if (curl == nullptr) throw std::runtime_error("Could not initialize libcurl");
@@ -262,8 +294,33 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
   return result;
 }
 
+std::string preview_patches(const AgentResult& result, const std::filesystem::path& root,
+                            const std::vector<std::filesystem::path>& allowed_paths,
+                            std::size_t max_bytes) {
+  std::vector<std::filesystem::path> canonical_allowed;
+  for (const auto& path : allowed_paths) canonical_allowed.push_back(std::filesystem::weakly_canonical(path));
+  std::string preview;
+  for (const auto& patch : result.patches) {
+    const auto target = safe_existing_target(root, patch.relative_path);
+    const auto canonical_target = std::filesystem::canonical(target);
+    if (std::find(canonical_allowed.begin(), canonical_allowed.end(), canonical_target) == canonical_allowed.end())
+      throw std::runtime_error("Patch target was not included in the agent context: " + patch.relative_path.string());
+    const auto before = read_text_file(target, 1'000'001);
+    const auto diff = make_diff(before, patch.content, patch.relative_path.generic_string());
+    if (preview.size() + diff.size() > max_bytes) {
+      const auto remaining = max_bytes > preview.size() ? max_bytes - preview.size() : 0;
+      preview.append(diff.substr(0, remaining));
+      preview += "\n[ACC] Preview truncated at configured display limit.\n";
+      break;
+    }
+    preview += diff;
+  }
+  return preview;
+}
+
 void apply_patches(const AgentResult& result, const std::filesystem::path& root,
-                   bool make_backup, const std::string& session_id) {
+                   bool make_backup, const std::string& session_id,
+                   const std::vector<std::filesystem::path>& allowed_paths) {
   if (result.patches.empty()) return;
   struct PendingPatch {
     std::filesystem::path relative;
@@ -273,9 +330,14 @@ void apply_patches(const AgentResult& result, const std::filesystem::path& root,
   };
   std::vector<PendingPatch> pending;
   std::vector<std::string> seen;
+  std::vector<std::filesystem::path> canonical_allowed;
+  for (const auto& path : allowed_paths) canonical_allowed.push_back(std::filesystem::weakly_canonical(path));
   for (const auto& patch : result.patches) {
     if (patch.content.size() > 1'000'000) throw std::runtime_error("Patched source exceeds 1 MB");
     const auto target = safe_existing_target(root, patch.relative_path);
+    const auto canonical_target = std::filesystem::canonical(target);
+    if (std::find(canonical_allowed.begin(), canonical_allowed.end(), canonical_target) == canonical_allowed.end())
+      throw std::runtime_error("Patch target was not included in the agent context: " + patch.relative_path.string());
     const auto relative = std::filesystem::relative(target, std::filesystem::canonical(root));
     const auto key = relative.generic_string();
     if (std::find(seen.begin(), seen.end(), key) != seen.end())

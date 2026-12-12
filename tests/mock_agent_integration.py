@@ -46,7 +46,9 @@ def main() -> int:
             length = int(self.headers.get("Content-Length", "0"))
             request = json.loads(self.rfile.read(length))
             assert request["model"] == "openai/gpt-oss-20b"
-            assert request["response_format"]["type"] == "json_object"
+            assert request["response_format"]["type"] == "json_schema"
+            assert request["response_format"]["json_schema"]["strict"] is True
+            assert request["reasoning_effort"] == "medium"
             serialized = json.dumps(request)
             assert "gsk_abcdefghijklmnopqrstuvwxyz" not in serialized
             assert "[REDACTED" in serialized

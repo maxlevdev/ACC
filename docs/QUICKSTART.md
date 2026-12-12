@@ -40,6 +40,14 @@ Normal compilation does not use the network and does not require an API key.
 ## 5. Try agent workflows
 
     acc -Aall -o main examples/hello.c
+
+For a CMake project, configure once with a compilation database and run the project build through ACC:
+
+    cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+    acc --build --build-system cmake --build-dir build --target app --jobs 4
+    acc -Aall --build --build-system cmake --build-dir build --target app --jobs 4
+
+ACC reads the compilation database from the build directory, previews the proposed diff, and only allows changes to source files included in the context request.
     acc -A.bak -o main examples/hello.c
     acc -Acmt examples/hello.c
     acc -Areview examples/hello.c

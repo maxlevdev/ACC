@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ACC VERSION 0.1.0 LANGUAGES CXX)
+project(ACC VERSION 0.2.0 LANGUAGES CXX)
 option(ACC_BUILD_TESTS "Build ACC tests" ON)
 option(ACC_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -31,5 +31,7 @@ if(ACC_BUILD_TESTS)
   if(Python3_Interpreter_FOUND)
     add_test(NAME acc_mock_agent_integration
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mock_agent_integration.py $<TARGET_FILE:acc>)
+    add_test(NAME acc_build_mode_integration
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/build_mode_integration.py $<TARGET_FILE:acc>)
   endif()
 endif()
