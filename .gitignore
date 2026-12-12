@@ -1,0 +1,17 @@
+.acc/
+build/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+compile_commands.json
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.DS_Store

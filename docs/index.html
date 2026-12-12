@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ACC — Agent + CC. An AI-assisted C/C++ compilation system built around GCC and G++.">
+  <meta name="theme-color" content="#111923">
+  <title>ACC — Agent + CC</title>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="ACC home"><span class="brand-mark">A</span><span>ACC</span></a>
+    <nav aria-label="Primary navigation">
+      <a href="#architecture">Architecture</a>
+      <a href="#features">Capabilities</a>
+      <a href="CLI.md">CLI</a>
+      <a href="SECURITY.md">Security</a>
+      <a class="nav-source" href="../README.md">Source &amp; Build</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.1.0</div>
+      <h1>Compile with clarity.<br><span>Engineer with context.</span></h1>
+      <p class="lede">ACC extends the familiar GCC/G++ command-line workflow with an optional AI agent for diagnostics, project understanding, source repair, and verification.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="../README.md">Get started <span aria-hidden="true">↗</span></a>
+        <a class="button secondary" href="#architecture">Explore the architecture</a>
+      </div>
+      <div class="terminal" aria-label="Example ACC commands">
+        <div class="terminal-bar"><span></span><span></span><span></span><small>TERMINAL</small></div>
+        <div class="terminal-body">
+          <p><b>$</b> acc -Wall -Wextra -O2 -o main main.c</p>
+          <p class="muted">GCC-compatible C compilation</p>
+          <p><b>$</b> a++ -std=c++20 -O2 -o app main.cpp</p>
+          <p class="muted">G++-compatible C++ compilation</p>
+          <p><b>$</b> acc -Aall -o main main.c</p>
+          <p class="success">[ACC] Diagnose → Understand → Repair → Verify</p>
+        </div>
+      </div>
+      <div class="hero-foot"><span>GCC / G++ backend</span><span>AI is opt-in</span><span>Source changes are backed up</span></div>
+    </section>
+
+    <section class="section" id="architecture">
+      <div class="section-heading">
+        <div class="eyebrow">01 / PIPELINE</div>
+        <h2>One driver. A deliberate workflow.</h2>
+        <p>GCC remains responsible for compilation. ACC coordinates context, proposed changes, and repeatable verification around it.</p>
+      </div>
+      <div class="pipeline">
+        <article><span class="step">01</span><h3>Diagnose</h3><p>Collect compiler diagnostics with the selected GCC/G++ arguments and additional warnings.</p></article>
+        <div class="arrow" aria-hidden="true">→</div>
+        <article><span class="step">02</span><h3>Understand</h3><p>Read bounded project instructions, build files, and relevant source/header context.</p></article>
+        <div class="arrow" aria-hidden="true">→</div>
+        <article><span class="step">03</span><h3>Repair</h3><p>Request structured proposals from the configured model and validate every target path.</p></article>
+        <div class="arrow" aria-hidden="true">→</div>
+        <article><span class="step">04</span><h3>Verify</h3><p>Back up, apply atomically, then invoke the real compiler again.</p></article>
+      </div>
+      <div class="note"><strong>Important:</strong> A successful compile is evidence of build success, not proof of program correctness. Tests and engineering review remain necessary.</div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="section-heading">
+        <div class="eyebrow">02 / CAPABILITIES</div>
+        <h2>Keep the tools you know.<br>Remove repetitive work.</h2>
+      </div>
+      <div class="cards">
+        <article class="feature"><span class="feature-index">A</span><h3>Compiler compatibility</h3><p>Forward compiler arguments without routing them through a shell. The a++ alias selects the C++ driver.</p></article>
+        <article class="feature"><span class="feature-index">B</span><h3>Project context</h3><p>Use README, AGENT, build configuration, and related source files as bounded context.</p></article>
+        <article class="feature"><span class="feature-index">C</span><h3>Controlled patches</h3><p>Restrict changes to existing C/C++ files inside the project and reject traversal and symlinks.</p></article>
+        <article class="feature"><span class="feature-index">D</span><h3>Recovery history</h3><p>Keep backup sets, diffs, summaries, and rollback support for applied changes.</p></article>
+        <article class="feature"><span class="feature-index">E</span><h3>Provider separation</h3><p>Keep provider settings outside repositories. AI is optional; compiler-only use needs no key.</p></article>
+        <article class="feature"><span class="feature-index">F</span><h3>Termux first</h3><p>Developed and tested on Android ARM64 with a C++20 toolchain.</p></article>
+      </div>
+    </section>
+
+    <section class="section release">
+      <div>
+        <div class="eyebrow">03 / CURRENT RELEASE</div>
+        <h2>0.1.0 — Foundation</h2>
+        <p>The first implementation establishes the compiler driver, configuration, provider client, context collection, constrained patching, backups, rollback, and unit tests.</p>
+      </div>
+      <div class="release-list">
+        <div><span class="status done">Implemented</span><span>GCC/G++ argument forwarding</span></div>
+        <div><span class="status done">Implemented</span><span>Groq-compatible chat client</span></div>
+        <div><span class="status done">Implemented</span><span>Patch validation and rollback</span></div>
+        <div><span class="status done">Implemented</span><span>Termux ARM64 build and tests</span></div>
+        <div><span class="status planned">Planned</span><span>LSP, deeper AST indexing, multi-agent orchestration</span></div>
+      </div>
+    </section>
+
+    <section class="closing">
+      <div class="eyebrow">ENGINEERING PRINCIPLE</div>
+      <h2>AI proposes.<br>ACC validates.<br>GCC compiles.</h2>
+      <p>Designed to make changes inspectable, reversible, and testable.</p>
+      <div class="closing-links"><a href="../README.md">Build instructions</a><a href="ARCHITECTURE.md">Architecture</a><a href="SECURITY.md">Security model</a></div>
+    </section>
+  </main>
+
+  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.1.0</span></footer>
+</body>
+</html>

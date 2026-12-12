@@ -1,0 +1,17 @@
+#pragma once
+#include "acc/types.hpp"
+#include <filesystem>
+#include <string>
+#include <vector>
+namespace acc {
+struct ProjectContext {
+  std::filesystem::path root;
+  std::string documents, sources;
+  std::vector<std::filesystem::path> source_files;
+};
+ProjectContext collect_project_context(const CliOptions& options);
+std::vector<std::filesystem::path> source_arguments(const std::vector<std::string>& args);
+bool is_allowed_source_extension(const std::filesystem::path& path);
+bool path_is_within(const std::filesystem::path& root, const std::filesystem::path& candidate);
+std::string diagnostics_for(const std::string& compiler, const std::vector<std::string>& args, int* exit_code = nullptr);
+}

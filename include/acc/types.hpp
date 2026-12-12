@@ -1,0 +1,19 @@
+#pragma once
+#include <filesystem>
+#include <string>
+#include <vector>
+namespace acc {
+enum class AgentMode { None, All, Backup, Fix, CommentOnly, Review, Explain, Refactor, Optimize, Security, Test, Documentation, Prompt };
+struct ProcessResult { int exit_code{0}; bool timed_out{false}; std::string output; std::string error; };
+struct CliOptions {
+  std::string compiler;
+  std::vector<std::string> compiler_args;
+  AgentMode mode{AgentMode::None};
+  std::string prompt, focus, scope{"project"}, model, rollback_id;
+  bool setup{false}, doctor{false}, init{false}, dry_run{false}, interactive{false};
+  bool no_ai{false}, backup{true}, diff{false}, history{false}, stats{false}, report{false};
+  bool verbose{false}, show_usage{false}, help{false}, version{false}, offline{false};
+};
+struct Patch { std::filesystem::path relative_path; std::string content; };
+struct AgentResult { std::string summary; std::vector<Patch> patches; std::vector<std::string> notes; };
+}
