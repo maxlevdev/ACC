@@ -20,8 +20,13 @@ Dependencies: C++20 compiler, CMake 3.20+, libcurl, nlohmann/json, and Git.
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build
     ctest --test-dir build --output-on-failure
-    cmake --install build --prefix "$PREFIX"
-    ln -sf acc "$PREFIX/bin/a++"
+    ./scripts/install.sh
+
+CTest runs unit tests and, when Python 3 is available, an offline mock-provider integration test covering context redaction, patching, compiler verification, history, and rollback. The integration test uses a local loopback server and does not contact Groq.
+
+The install script runs the test suite and refuses to overwrite an existing acc or a++ command. For a deliberate upgrade, use `ACC_FORCE_INSTALL=1 ./scripts/install.sh`; the old command paths are renamed with a timestamped `.backup.*` suffix first.
+
+On the Termux environment used to validate ACC 0.1.0, the gcc and g++ command names reported Clang 21.1.8. ACC forwards arguments to the configured commands; it does not claim this specific Termux toolchain is the GNU GCC implementation.
 
 ## Usage
 
@@ -41,9 +46,11 @@ Dependencies: C++20 compiler, CMake 3.20+, libcurl, nlohmann/json, and Git.
     acc -Areview source.c
     acc -Aexplain source.c
     acc -Arefactor -pmt "Reduce unnecessary copying" source.cpp
+    acc -pmt "Add bounds checking and explain the change" source.cpp
     acc --dry-run -Aall source.c
     acc --diff
     acc --history
+    acc --show-usage
     acc --rollback
     acc --no-ai -Wall -Wextra main.c
 
@@ -62,6 +69,7 @@ Dependencies: C++20 compiler, CMake 3.20+, libcurl, nlohmann/json, and Git.
 | -Asec | Security-oriented review |
 | -Atest | Propose tests; generated tests are not executed automatically |
 | -Adoc | Documentation suggestions |
+| -pmt TEXT | Prompt-driven task mode; applies a bounded patch and verifies compilation |
 
 ACC-specific options are parsed before forwarding remaining arguments. GCC/G++ options not owned by ACC are passed through. Compatibility still needs testing against specific compiler versions and build systems.
 
@@ -73,7 +81,7 @@ Configuration:
 - ~/.config/acc/config.toml
 - ~/.config/acc/secrets/groq_api_key
 
-Model IDs are configurable and may need updating as provider availability changes.
+The initial Groq model default is `openai/gpt-oss-20b`; model IDs are configurable and provider availability can change. ACC also applies best-effort redaction to common API-token and secret assignment patterns before sending project context, but this is not exhaustive secret detection: inspect repositories before enabling AI.
 
 ## Project context
 
@@ -81,7 +89,7 @@ ACC recognizes AGENT.md, README.md, CMakeLists.txt, Makefile, and compile_comman
 
 ## Safety boundaries
 
-- Compiler processes are invoked directly, never through a shell.
+- Compiler processes are invoked directly, never through a shell; normal compile commands stream stdout/stderr separately and have no ACC-imposed wall-clock timeout.
 - AI patches are limited to relative C/C++ source/header paths inside the project root.
 - Symlinks and path traversal are rejected.
 - Patch size and file count are bounded.

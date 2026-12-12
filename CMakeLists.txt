@@ -26,4 +26,10 @@ if(ACC_BUILD_TESTS)
   target_link_libraries(acc_unit_tests PRIVATE CURL::libcurl nlohmann_json::nlohmann_json)
   target_compile_options(acc_unit_tests PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME acc_unit_tests COMMAND acc_unit_tests)
+
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME acc_mock_agent_integration
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mock_agent_integration.py $<TARGET_FILE:acc>)
+  endif()
 endif()

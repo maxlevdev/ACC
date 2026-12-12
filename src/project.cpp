@@ -5,6 +5,7 @@
 #include <cctype>
 #include <sstream>
 #include <stdexcept>
+#include <regex>
 
 namespace acc {
 namespace {
@@ -33,6 +34,19 @@ bool path_is_within(const std::filesystem::path& root, const std::filesystem::pa
     if (ci == c.end() || *ri != *ci) return false;
   }
   return true;
+}
+std::string redact_sensitive_content(std::string value) {
+  static const std::vector<std::pair<std::regex, std::string>> patterns = {
+    {std::regex(R"(gsk_[A-Za-z0-9_-]{16,})"), "[REDACTED_GROQ_KEY]"},
+    {std::regex(R"(sk-[A-Za-z0-9_-]{16,})"), "[REDACTED_API_KEY]"},
+    {std::regex(R"(gh[pousr]_[A-Za-z0-9_]{20,})"), "[REDACTED_GITHUB_TOKEN]"},
+    {std::regex(R"(AKIA[0-9A-Z]{16})"), "[REDACTED_AWS_KEY]"},
+    {std::regex(R"((api[_-]?key|secret[_-]?key|access[_-]?token|password|passwd)\s*[:=]\s*["']?[^\s"',;]+)", std::regex::icase), "$1=[REDACTED]"},
+    {std::regex(R"(Bearer\s+[A-Za-z0-9._~+/-]{20,})", std::regex::icase), "Bearer [REDACTED]"}
+  };
+  for (const auto& [pattern, replacement] : patterns)
+    value = std::regex_replace(value, pattern, replacement);
+  return value;
 }
 std::vector<std::filesystem::path> source_arguments(const std::vector<std::string>& args) {
   std::vector<std::filesystem::path> result;
@@ -72,7 +86,7 @@ ProjectContext collect_project_context(const CliOptions& options) {
       if (!std::filesystem::is_regular_file(path)) continue;
       const auto body = read_limited(path, 12'000);
       if (body.empty()) continue;
-      context.documents += "\n===== " + name + " (untrusted project context) =====\n" + body + "\n";
+      context.documents += "\n===== " + name + " (untrusted project context) =====\n" + redact_sensitive_content(body) + "\n";
       total += body.size();
       if (total > 40'000) break;
     }
@@ -103,7 +117,7 @@ ProjectContext collect_project_context(const CliOptions& options) {
     if (total >= 60'000) break;
     const auto rel = std::filesystem::relative(path, context.root).generic_string();
     const auto body = read_limited(path, std::min<std::size_t>(16'000, 60'000 - total));
-    context.sources += "\n===== SOURCE " + rel + " =====\n" + body + "\n";
+    context.sources += "\n===== SOURCE " + rel + " =====\n" + redact_sensitive_content(body) + "\n";
     total += body.size();
   }
   return context;

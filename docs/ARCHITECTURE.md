@@ -9,7 +9,7 @@ ACC is a compiler driver, not a replacement compiler. Its no-agent path passes c
 1. CLI parser separates ACC-owned options from compiler arguments.
 2. Driver selects GCC or G++ based on executable name and configuration.
 3. Agent modes collect compiler diagnostics with an additional syntax-only pass.
-4. Project context is bounded to selected project documents and source/header files.
+4. Project context is bounded to selected project documents and source/header files. Common secret patterns are heuristically redacted before provider submission; the heuristic is not exhaustive.
 5. Groq produces a structured JSON proposal.
 6. Patch validation checks file type, path containment, symlinks, and size.
 7. Backups are written before atomic source replacement.
@@ -18,7 +18,7 @@ ACC is a compiler driver, not a replacement compiler. Its no-agent path passes c
 ## Modules
 
 - cli: ACC options and GCC argument pass-through
-- process: POSIX fork/exec, combined output capture, timeout
+- process: POSIX fork/exec, separate live stdout/stderr streaming, optional process-group timeout; ordinary compiler invocations have no ACC-imposed timeout
 - config: TOML-like configuration and private key handling
 - project: source discovery, context bounds, compiler diagnostics
 - agent: Groq chat completion, schema parsing, patch validation

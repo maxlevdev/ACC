@@ -12,5 +12,8 @@ void apply_patches(const AgentResult& result, const std::filesystem::path& root,
 void rollback_latest(const std::filesystem::path& root, const std::string& id = {});
 std::string latest_diff(const std::filesystem::path& root);
 std::string history_report(const std::filesystem::path& root);
+void record_usage(const AgentResult& result, const std::filesystem::path& root,
+                 const std::string& session_id);
+std::string usage_report(const std::filesystem::path& root);
 bool comments_only_change(const std::string& before, const std::string& after);
 }

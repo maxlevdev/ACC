@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 namespace acc {
-ProcessResult run_process(const std::vector<std::string>& argv, std::chrono::seconds timeout) {
+ProcessResult run_process(const std::vector<std::string>& argv, std::chrono::seconds timeout, bool stream_output) {
   ProcessResult result;
   if (argv.empty() || argv.front().empty()) {
     result.exit_code = 127;
@@ -65,17 +65,31 @@ ProcessResult run_process(const std::vector<std::string>& argv, std::chrono::sec
     if (flags >= 0) (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
   }
 
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  const bool has_timeout = timeout.count() > 0;
+  const auto deadline = has_timeout
+      ? std::chrono::steady_clock::now() + timeout
+      : std::chrono::steady_clock::time_point::max();
   bool child_done = false;
   bool out_done = false;
   bool err_done = false;
   int status = 0;
   char buffer[8192];
 
-  auto drain = [&](int fd, std::string& destination, bool& done) {
+  auto drain = [&](int fd, std::string& destination, bool& done, int output_fd) {
     while (!done) {
       const ssize_t n = ::read(fd, buffer, sizeof(buffer));
-      if (n > 0) destination.append(buffer, static_cast<std::size_t>(n));
+      if (n > 0) {
+        destination.append(buffer, static_cast<std::size_t>(n));
+        if (stream_output) {
+          ssize_t offset = 0;
+          while (offset < n) {
+            const ssize_t written = ::write(output_fd, buffer + offset, static_cast<std::size_t>(n - offset));
+            if (written > 0) offset += written;
+            else if (written < 0 && errno == EINTR) continue;
+            else break;
+          }
+        }
+      }
       else if (n == 0) done = true;
       else if (errno == EINTR) continue;
       else if (errno == EAGAIN || errno == EWOULDBLOCK) break;
@@ -89,14 +103,14 @@ ProcessResult run_process(const std::vector<std::string>& argv, std::chrono::sec
       {err_pipe[0], static_cast<short>(POLLIN | POLLHUP), 0}
     };
     (void)::poll(fds, 2, 100);
-    if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) drain(out_pipe[0], result.output, out_done);
-    if ((fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) drain(err_pipe[0], result.error, err_done);
+    if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) drain(out_pipe[0], result.output, out_done, STDOUT_FILENO);
+    if ((fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) drain(err_pipe[0], result.error, err_done, STDERR_FILENO);
 
     if (!child_done) {
       const pid_t waited = ::waitpid(pid, &status, WNOHANG);
       if (waited == pid) child_done = true;
     }
-    if (!child_done && std::chrono::steady_clock::now() >= deadline) {
+    if (!child_done && has_timeout && std::chrono::steady_clock::now() >= deadline) {
       result.timed_out = true;
       (void)::kill(-pid, SIGTERM);
       for (int i = 0; i < 10; ++i) {
@@ -110,8 +124,8 @@ ProcessResult run_process(const std::vector<std::string>& argv, std::chrono::sec
       }
     }
     if (child_done) {
-      drain(out_pipe[0], result.output, out_done);
-      drain(err_pipe[0], result.error, err_done);
+      drain(out_pipe[0], result.output, out_done, STDOUT_FILENO);
+      drain(err_pipe[0], result.error, err_done, STDERR_FILENO);
     }
   }
 

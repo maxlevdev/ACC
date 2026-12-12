@@ -17,7 +17,8 @@ ACC is allowed to read selected project files and, when an explicit AI mode is u
 - Model output is parsed as JSON and rejected on schema errors.
 - Patches are limited to existing C/C++ source/header files under the project root.
 - Absolute paths, parent traversal, symlink targets, non-source files, oversized files, and excessive patch counts are rejected.
-- Source backups are created before patch application by default.
+- Source backups are created before patch application by default; -A.bak forces this policy even if the user configuration disables default backups.
+- Before sending context, ACC applies heuristic redaction to common Groq/OpenAI/GitHub/AWS token shapes, bearer tokens, and key-like assignments. This is best-effort only and cannot detect every secret format.
 - File replacement uses a temporary file and rename.
 - Model-proposed shell commands are never executed.
 - Generated code/tests are never run automatically.
@@ -28,4 +29,4 @@ Review project content before sending it to an AI provider. Do not use AI modes 
 
 ## Known gaps
 
-The initial release does not provide a sandbox for user-requested compiler execution, process-group isolation, cryptographic signing of backups, or a complete parser for every GCC diagnostic format. Do not treat it as a security boundary against hostile native source code.
+The initial release does not sandbox user-requested compiler execution or cryptographically sign backups. Timeouts terminate the spawned process group, but this is not a security sandbox. Diagnostic parsing is not a complete parser for every GCC diagnostic format. Do not treat ACC as a security boundary against hostile native source code.

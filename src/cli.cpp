@@ -51,7 +51,7 @@ CliOptions parse_cli(int argc, char** argv) {
     else if (arg == "--history") options.history = true;
     else if (arg == "--stats") options.stats = true;
     else if (arg == "--report") options.report = true;
-    else if (arg == "--verbose" || arg == "-v") options.verbose = true;
+    else if (arg == "--verbose") options.verbose = true;
     else if (arg == "--show-usage") options.show_usage = true;
     else if (arg == "--focus") options.focus = take_value(i, arg);
     else if (arg == "--scope") options.scope = take_value(i, arg);
@@ -107,7 +107,7 @@ void print_help(const std::string& invoked_as) {
     "  -Asec                      Security-oriented review\n"
     "  -Atest                     Propose tests (never auto-executed)\n"
     "  -Adoc                      Documentation review/proposals\n"
-    "  -pmt TEXT                  Add a user prompt\n"
+    "  -pmt TEXT                  Prompt task (activates prompt mode by itself)\n"
     "  --focus FILE               Focus analysis on a file\n"
     "  --scope function|file|project  Set task scope\n"
     "  --model NAME               Select provider model\n\n"
@@ -129,6 +129,7 @@ void print_help(const std::string& invoked_as) {
     "  --doctor                   Check local toolchain/configuration\n"
     "  --stats                    Show local ACC history counts\n"
     "  --report                   Show latest ACC report\n"
+    "  --show-usage               Show recorded provider token usage\n"
     "  --verbose                  Print pipeline details\n"
     "  --version                  Print version\n"
     "  --help                     Print this help\n\n"

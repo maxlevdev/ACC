@@ -13,9 +13,11 @@
 
 namespace acc {
 namespace {
-void emit_process_result(const ProcessResult& result) {
-  if (!result.output.empty()) std::cout << result.output;
-  if (!result.error.empty()) std::cerr << result.error << '\n';
+void emit_process_result(const ProcessResult& result, bool already_streamed = false) {
+  if (!already_streamed) {
+    if (!result.output.empty()) std::cout << result.output;
+    if (!result.error.empty()) std::cerr << result.error << '\n';
+  }
   if (result.timed_out) std::cerr << "ACC: process timed out.\n";
 }
 
@@ -32,9 +34,23 @@ std::string selected_compiler(const CliOptions& options, const Config& config) {
 void doctor(const Config& config) {
   int passed = 0, warnings = 0;
   const auto check = [&](const std::string& label, const std::string& executable) {
-    const bool ok = !find_executable(executable).empty();
-    std::cout << (ok ? "[OK]   " : "[FAIL] ") << label << ": " << executable << '\n';
-    if (ok) ++passed; else ++warnings;
+    const auto path = find_executable(executable);
+    const bool ok = !path.empty();
+    std::cout << (ok ? "[OK]   " : "[FAIL] ") << label << ": " << executable;
+    if (ok) {
+      const auto version = run_process({path, "--version"}, std::chrono::seconds(5));
+      std::string identity = version.output + version.error;
+      const auto newline = identity.find('\n');
+      if (newline != std::string::npos) identity.resize(newline);
+      if (!identity.empty()) std::cout << " — " << identity;
+      if (label == "GCC" && identity.find("clang") != std::string::npos)
+        std::cout << " (Clang driver, not GNU GCC)";
+      std::cout << '\n';
+      ++passed;
+    } else {
+      std::cout << '\n';
+      ++warnings;
+    }
   };
   check("GCC", config.compiler);
   check("G++", config.cpp_compiler);
@@ -112,6 +128,7 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
 
   if (!mutating) {
     const AgentResult result = ask_agent(config, options, diagnostics, context.documents + context.sources, root);
+    record_usage(result, root, session);
     std::cout << "ACC Agent — " << mode_name(options.mode) << "\n" << result.summary << '\n';
     for (const auto& note : result.notes) std::cout << "- " << note << '\n';
     report += result.summary + "\n";
@@ -123,14 +140,16 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
     std::cout << "[ACC] Diagnostic pass " << attempt << '/' << config.max_retries << "...\n";
     if (options.verbose && !diagnostics.empty()) std::cout << diagnostics;
     const AgentResult result = ask_agent(config, options, diagnostics, context.documents + context.sources, root);
+    record_usage(result, root, session + "-" + std::to_string(attempt));
     std::cout << "[ACC] " << result.summary << '\n';
     for (const auto& note : result.notes) std::cout << "[ACC] " << note << '\n';
     report += "\nAttempt " + std::to_string(attempt) + ": " + result.summary + "\n";
 
     if (result.patches.empty()) {
       std::cout << "[ACC] Agent proposed no source changes. Running the requested compiler command.\n";
-      const auto build = run_process([&] { std::vector<std::string> v{compiler}; v.insert(v.end(), options.compiler_args.begin(), options.compiler_args.end()); return v; }());
-      emit_process_result(build);
+      const auto build = run_process([&] { std::vector<std::string> v{compiler}; v.insert(v.end(), options.compiler_args.begin(), options.compiler_args.end()); return v; }(),
+                                       std::chrono::seconds(0), true);
+      emit_process_result(build, true);
       report += "Final compiler exit: " + std::to_string(build.exit_code) + "\n";
       save_report(root, session, report);
       return build.exit_code;
@@ -157,7 +176,7 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
           throw std::runtime_error("ACC rejected -Acmt patch because non-comment code tokens changed: " + patch.relative_path.string());
       }
     }
-    const bool make_backup = options.backup && config.backup_before_patch;
+    const bool make_backup = options.mode == AgentMode::Backup || (options.backup && config.backup_before_patch);
     apply_patches(result, root, make_backup, session + "-" + std::to_string(attempt));
     if (result.patches.empty()) break;
     report += "Applied " + std::to_string(result.patches.size()) + " proposed patch(es).\n";
@@ -168,15 +187,17 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
       std::vector<std::string> command{compiler};
       command.insert(command.end(), options.compiler_args.begin(), options.compiler_args.end());
       std::cout << "[ACC] Running final GCC/G++ build...\n";
-      const auto build = run_process(command);
-      emit_process_result(build);
+      const auto build = run_process(command, std::chrono::seconds(0), true);
+      emit_process_result(build, true);
       if (build.exit_code == 0) {
         std::cout << "[ACC] Verified: compiler command completed successfully.\n";
         report += "Verification: compiler exit 0.\n";
         save_report(root, session, report);
         return 0;
       }
-      diagnostics = build.output;
+      diagnostics = build.error;
+      if (!build.error.empty() && !build.output.empty()) diagnostics += "\n";
+      diagnostics += build.output;
       diagnostic_exit = build.exit_code;
     }
     std::cout << "[ACC] Verification still reports problems; continuing with updated diagnostics.\n";
@@ -185,8 +206,8 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
   std::cout << "[ACC] Repair limit reached. Running the original compiler command for final diagnostics.\n";
   std::vector<std::string> command{compiler};
   command.insert(command.end(), options.compiler_args.begin(), options.compiler_args.end());
-  const auto final_build = run_process(command);
-  emit_process_result(final_build);
+  const auto final_build = run_process(command, std::chrono::seconds(0), true);
+  emit_process_result(final_build, true);
   report += "Repair limit reached. Final compiler exit: " + std::to_string(final_build.exit_code) + "\n";
   save_report(root, session, report);
   return final_build.exit_code;
@@ -216,7 +237,7 @@ int main(int argc, char** argv) {
     if (options.history) { std::cout << history_report(root); return 0; }
     if (options.stats) { print_stats(root); return 0; }
     if (options.report) { show_latest_report(root); return 0; }
-    if (options.show_usage) { std::cout << "Provider usage is returned by the API when available; no usage has been recorded locally yet.\n"; return 0; }
+    if (options.show_usage) { std::cout << usage_report(root); return 0; }
 
     if (options.compiler_args.empty() && options.mode == AgentMode::None) {
       print_help(invoked);
@@ -233,8 +254,8 @@ int main(int argc, char** argv) {
         for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
         std::cerr << '\n';
       }
-      const auto result = run_process(command);
-      emit_process_result(result);
+      const auto result = run_process(command, std::chrono::seconds(0), true);
+      emit_process_result(result, true);
       return result.exit_code;
     }
     return run_agent_workflow(options, config, compiler);

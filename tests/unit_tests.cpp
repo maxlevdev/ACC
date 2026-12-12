@@ -1,5 +1,6 @@
 #include "acc/agent.hpp"
 #include "acc/cli.hpp"
+#include "acc/project.hpp"
 #include "acc/util.hpp"
 #include <cassert>
 #include <filesystem>
@@ -23,6 +24,11 @@ int main() {
     assert(options.compiler == "gcc");
     assert(options.compiler_args.size() == 5);
     assert(options.compiler_args[0] == "-Wall");
+  }
+  {
+    auto options = parse({"acc", "-v", "-c", "main.c"});
+    assert(options.compiler_args.size() == 3);
+    assert(options.compiler_args.front() == "-v");
   }
   {
     auto options = parse({"a++", "-std=c++20", "-o", "app", "main.cpp"});
@@ -62,6 +68,9 @@ int main() {
                                    "int main(){return 0;} // explanation\n"));
   assert(!acc::comments_only_change("int main(){return 0;}\n",
                                     "int main(){return 1;} // explanation\n"));
+  const auto redacted = acc::redact_sensitive_content("GROQ_API_KEY=gsk_abcdefghijklmnopqrstuvwxyz0123456789");
+  assert(redacted.find("gsk_") == std::string::npos);
+  assert(redacted.find("[REDACTED]") != std::string::npos);
 
   const auto temp = std::filesystem::temp_directory_path() / ("acc-unit-" + acc::timestamp_id());
   std::filesystem::create_directories(temp);

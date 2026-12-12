@@ -10,4 +10,6 @@
 - Added structured JSON agent responses and source patch validation.
 - Added source backups, history, diff output, and rollback.
 - Added compiler verification after source changes.
-- Added Termux build, CTest coverage, CI, and GitHub Pages documentation site.
+- Added heuristic secret redaction and provider token-usage accounting.
+- Added live stdout/stderr forwarding; ordinary compiler runs have no ACC-imposed wall-clock timeout.
+- Added Termux build, unit and mock-agent integration tests, CI, and GitHub Pages documentation site.

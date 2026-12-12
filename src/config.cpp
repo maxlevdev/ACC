@@ -80,7 +80,7 @@ void ensure_user_config(bool interactive_setup) {
       "compiler = \"gcc\"\n"
       "cpp_compiler = \"g++\"\n"
       "provider = \"groq\"\n"
-      "model = \"llama-3.3-70b-versatile\"\n"
+      "model = \"openai/gpt-oss-20b\"\n"
       "endpoint = \"https://api.groq.com/openai/v1/chat/completions\"\n"
       "max_retries = 5\n"
       "max_completion_tokens = 4096\n"

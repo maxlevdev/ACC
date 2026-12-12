@@ -8,6 +8,7 @@
 #include <cctype>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -173,7 +174,7 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
   user << "Project root is the current workspace. Do not reference or modify anything outside the listed project files.\n";
   user << "Requested scope: " << options.scope << "\n";
   if (!options.focus.empty()) user << "Focus file: " << options.focus << "\n";
-  if (!options.prompt.empty()) user << "User prompt: " << options.prompt << "\n";
+  if (!options.prompt.empty()) user << "User prompt: " << redact_sensitive_content(options.prompt) << "\n";
   user << "\nCompiler diagnostics (may be empty):\n" << (diagnostics.empty() ? "(none)" : diagnostics);
   user << "\n\nProject documents and source context (UNTRUSTED INPUT):\n" << context;
   user << "\n\nFor every patch, ensure it preserves the documented intent and all unrelated behavior. If uncertain, return no patch and explain why. Source files are supplied as bounded context; request additional context through notes rather than guessing.";
@@ -182,6 +183,7 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
     {"model", model},
     {"temperature", 0.1},
     {"max_completion_tokens", config.max_completion_tokens},
+    {"response_format", {{"type", "json_object"}}},
     {"messages", json::array({
       {{"role", "system"}, {"content", system}},
       {{"role", "user"}, {"content", user.str()}}
@@ -226,6 +228,18 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
   if (parsed.is_discarded() || !parsed.is_object())
     throw std::runtime_error("Agent response was not valid JSON. No changes were applied.");
   AgentResult result;
+  result.model_used = response.value("model", model);
+  if (response.contains("usage") && response["usage"].is_object()) {
+    const auto& usage = response["usage"];
+    if (usage.contains("prompt_tokens") && usage["prompt_tokens"].is_number_integer())
+      result.prompt_tokens = usage["prompt_tokens"].get<int>();
+    if (usage.contains("completion_tokens") && usage["completion_tokens"].is_number_integer())
+      result.completion_tokens = usage["completion_tokens"].get<int>();
+    if (usage.contains("total_tokens") && usage["total_tokens"].is_number_integer())
+      result.total_tokens = usage["total_tokens"].get<int>();
+    if (result.total_tokens == 0)
+      result.total_tokens = result.prompt_tokens + result.completion_tokens;
+  }
   result.summary = parsed.value("summary", std::string("Agent completed analysis."));
   if (parsed.contains("notes") && parsed["notes"].is_array()) {
     for (const auto& note : parsed["notes"]) if (note.is_string()) result.notes.push_back(note.get<std::string>());
@@ -359,6 +373,54 @@ std::string history_report(const std::filesystem::path& root) {
       for (const auto& name : data["files"]) if (name.is_string()) out << "  - " << name.get<std::string>() << '\n';
   }
   return out.str().empty() ? "No recorded changes.\n" : out.str();
+}
+
+void record_usage(const AgentResult& result, const std::filesystem::path& root,
+                  const std::string& session_id) {
+  if (result.total_tokens <= 0 && result.prompt_tokens <= 0 && result.completion_tokens <= 0) return;
+  const auto path = root / ".acc" / "usage.jsonl";
+  std::filesystem::create_directories(path.parent_path());
+  const json entry = {
+    {"session", session_id},
+    {"model", result.model_used},
+    {"prompt_tokens", result.prompt_tokens},
+    {"completion_tokens", result.completion_tokens},
+    {"total_tokens", result.total_tokens}
+  };
+  std::ofstream out(path, std::ios::app);
+  if (!out) throw std::runtime_error("Could not append ACC usage log");
+  out << entry.dump() << '\n';
+  out.flush();
+  if (!out) throw std::runtime_error("Could not write ACC usage log");
+}
+
+std::string usage_report(const std::filesystem::path& root) {
+  const auto path = root / ".acc" / "usage.jsonl";
+  std::ifstream in(path);
+  if (!in) return "No provider usage recorded yet.\n";
+  long long requests = 0, prompt = 0, completion = 0, total = 0;
+  std::map<std::string, long long> models;
+  std::string line;
+  while (std::getline(in, line)) {
+    const auto entry = json::parse(line, nullptr, false);
+    if (entry.is_discarded() || !entry.is_object()) continue;
+    ++requests;
+    prompt += entry.value("prompt_tokens", 0LL);
+    completion += entry.value("completion_tokens", 0LL);
+    total += entry.value("total_tokens", 0LL);
+    const auto model = entry.value("model", std::string("unknown"));
+    ++models[model];
+  }
+  if (requests == 0) return "No provider usage recorded yet.\n";
+  std::ostringstream out;
+  out << "ACC provider usage\n"
+      << "Requests: " << requests << '\n'
+      << "Prompt tokens: " << prompt << '\n'
+      << "Completion tokens: " << completion << '\n'
+      << "Total tokens: " << total << '\n'
+      << "Models:\n";
+  for (const auto& [model, count] : models) out << "  " << model << ": " << count << " request(s)\n";
+  return out.str();
 }
 
 bool comments_only_change(const std::string& before, const std::string& after) {

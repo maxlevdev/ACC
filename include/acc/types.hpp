@@ -15,5 +15,13 @@ struct CliOptions {
   bool verbose{false}, show_usage{false}, help{false}, version{false}, offline{false};
 };
 struct Patch { std::filesystem::path relative_path; std::string content; };
-struct AgentResult { std::string summary; std::vector<Patch> patches; std::vector<std::string> notes; };
+struct AgentResult {
+  std::string summary;
+  std::vector<Patch> patches;
+  std::vector<std::string> notes;
+  std::string model_used;
+  int prompt_tokens{0};
+  int completion_tokens{0};
+  int total_tokens{0};
+};
 }

@@ -5,7 +5,7 @@
 - acc selects GCC.
 - a++ selects G++.
 
-ACC-owned options are consumed by ACC. Other arguments are forwarded.
+ACC-owned options are consumed by ACC. Other arguments are forwarded. In particular, GCC's -v is passed through; use --verbose for ACC pipeline output.
 
 ## Agent modes
 
@@ -23,7 +23,7 @@ ACC-owned options are consumed by ACC. Other arguments are forwarded.
 
 ## Common options
 
-- -pmt TEXT: user task
+- -pmt TEXT: user task; when used without another -A mode it activates prompt-driven patching and verification
 - --focus FILE: focused source file
 - --scope function|file|project: task scope
 - --model NAME: provider model ID
@@ -39,3 +39,4 @@ ACC-owned options are consumed by ACC. Other arguments are forwarded.
 - --doctor: toolchain check
 - --stats: local history statistics
 - --report: latest ACC report
+- --show-usage: aggregate recorded prompt/completion token counts by model
