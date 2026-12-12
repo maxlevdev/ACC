@@ -29,8 +29,10 @@ def main() -> int:
         "cmake_minimum_required(VERSION 3.20)\n"
         "project(ACCBuildModeIntegration LANGUAGES C)\n"
         "set(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n"
+        "enable_testing()\n"
         "add_executable(acc_build_target main.c)\n"
-        "target_compile_definitions(acc_build_target PRIVATE BUILD_MODE_INTEGRATION=1)\n",
+        "target_compile_definitions(acc_build_target PRIVATE BUILD_MODE_INTEGRATION=1)\n"
+        "add_test(NAME acc_build_target_test COMMAND acc_build_target)\n",
         encoding="utf-8",
     )
     original = "int main(void) { return acc_symbol_that_does_not_exist; }\n"
@@ -122,7 +124,7 @@ def main() -> int:
 
         result = subprocess.run(
             [acc, "-Aall", "--build", "--build-system", "cmake",
-             "--build-dir", "build", "--target", "acc_build_target", "--jobs", "2"],
+             "--build-dir", "build", "--target", "acc_build_target", "--jobs", "2", "--test"],
             cwd=project, env=env, text=True, capture_output=True, timeout=60, check=False,
         )
         if result.returncode != 0:
@@ -136,8 +138,8 @@ def main() -> int:
         assert "ACC CMake build mode repaired the project." in run.stdout
 
         direct_build = subprocess.run(
-            [acc, "--build", "--build-system", "cmake", "--build-dir", "build",
-             "--target", "acc_build_target", "--jobs", "2"],
+            [acc, "--build", "--build-system", "auto", "--build-dir", "build",
+             "--target", "acc_build_target", "--jobs", "2", "--test"],
             cwd=project, env=env, text=True, capture_output=True, timeout=30, check=False,
         )
         assert direct_build.returncode == 0, direct_build.stdout + direct_build.stderr
@@ -154,7 +156,7 @@ def main() -> int:
                                   text=True, capture_output=True, timeout=5, check=False)
         assert rollback.returncode == 0, rollback.stderr
         assert source.read_text(encoding="utf-8") == original
-        print("ACC CMake integration passed: compile database, full build, repair, execution, usage, rollback.")
+        print("ACC CMake integration passed: compile database, auto-detection, repair, full build, CTest execution, usage, rollback.")
         return 0
     finally:
         server.shutdown()

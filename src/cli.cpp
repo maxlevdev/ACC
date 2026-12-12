@@ -40,6 +40,8 @@ CliOptions parse_cli(int argc, char** argv) {
     else if (arg == "--version" || arg == "-V") options.version = true;
     else if (arg == "--setup") options.setup = true;
     else if (arg == "--doctor") options.doctor = true;
+    else if (arg == "--check-api") options.check_api = true;
+    else if (arg == "--test") options.run_tests = true;
     else if (arg == "--init") options.init = true;
     else if (arg == "--dry-run") options.dry_run = true;
     else if (arg == "--interactive") options.interactive = true;
@@ -90,8 +92,12 @@ CliOptions parse_cli(int argc, char** argv) {
   else if (options.mode == AgentMode::None && !options.prompt.empty()) options.mode = AgentMode::Prompt;
   if (options.scope != "project" && options.scope != "file" && options.scope != "function")
     throw std::runtime_error("Invalid --scope. Use project, file, or function.");
-  if (options.build_system != "cmake" && options.build_system != "ninja" && options.build_system != "make")
-    throw std::runtime_error("Invalid --build-system. Use cmake, ninja, or make.");
+  if (options.build_system != "auto" && options.build_system != "cmake" &&
+      options.build_system != "ninja" && options.build_system != "make" &&
+      options.build_system != "meson" && options.build_system != "bazel")
+    throw std::runtime_error("Invalid --build-system. Use auto, cmake, ninja, make, meson, or bazel.");
+  if (options.run_tests && !options.build_project)
+    throw std::runtime_error("--test requires --build so ACC can run the selected project test suite.");
   if (options.mode != AgentMode::None && options.compiler_args.empty() && !options.focus.empty())
     options.compiler_args.push_back(options.focus);
   if (options.mode != AgentMode::None && options.compiler_args.empty() && options.focus.empty() && !options.build_project)
@@ -99,10 +105,10 @@ CliOptions parse_cli(int argc, char** argv) {
   return options;
 }
 
-void print_version() { std::cout << "ACC 0.2.0 (Agent + CC)\n"; }
+void print_version() { std::cout << "ACC 0.3.0 (Agent + CC)\n"; }
 void print_help(const std::string& invoked_as) {
   std::cout <<
-    "ACC — Agent + CC, version 0.2.0\n\n"
+    "ACC — Agent + CC, version 0.3.0\n\n"
     "Usage: " << invoked_as << " [ACC options] [GCC/G++ options] source...\n\n"
     "Compiler driver:\n"
     "  acc ...                    GCC-compatible C driver\n"
@@ -110,11 +116,12 @@ void print_help(const std::string& invoked_as) {
     "  -o FILE, -c, -E, -S       Passed to GCC/G++\n\n"
     "Project build mode:\n"
     "  --build                    Run a full project build\n"
-    "  --build-system NAME        cmake, ninja, or make (default cmake)\n"
+    "  --build-system NAME        auto, cmake, ninja, make, meson, or bazel (default auto)\n"
     "  --build-dir DIR            Build directory (default build)\n"
     "  --target NAME              Build a specific target\n"
-    "  --config NAME              CMake configuration (Debug/Release)\n"
+    "  --config NAME              Build-system configuration (CMake config or Bazel config name)\n"
     "  --jobs N                   Parallel build jobs\n"
+    "  --test                     Run project tests after a successful build\n"
     "  --database PATH            Explicit compile_commands.json path\n\n"
     "Agent modes:\n"
     "  -Aall                      Analyze, repair, and rebuild\n"
@@ -126,7 +133,7 @@ void print_help(const std::string& invoked_as) {
     "  -Arefactor                 Prompt-guided refactoring\n"
     "  -Aopt                      Prompt-guided optimization\n"
     "  -Asec                      Security-oriented review\n"
-    "  -Atest                     Propose tests (never auto-executed)\n"
+    "  -Atest                     Propose test cases (not executed; use --build --test for existing tests)\n"
     "  -Adoc                      Documentation review/proposals\n"
     "  -pmt TEXT                  Prompt task (activates prompt mode by itself)\n"
     "  --focus FILE               Focus analysis on a file\n"
@@ -142,12 +149,13 @@ void print_help(const std::string& invoked_as) {
     "  --no-ai                    Run only the compiler driver\n"
     "  --offline                  Disable AI and run compiler only\n\n"
     "Environment:\n"
-    "  GROQ_API_KEY               API key (preferred over secret file)\n"
+    "  GROQ_API_KEY               API key (environment, private .env, then secret file)\n"
     "  CC / CXX                   Optional compiler executable overrides\n\n"
     "Management:\n"
     "  --setup                    Configure the Groq API key\n"
     "  --init                     Initialize .acc in current project\n"
     "  --doctor                   Check local toolchain/configuration\n"
+    "  --check-api                Make a small live Groq API/schema probe\n"
     "  --stats                    Show local ACC history counts\n"
     "  --report                   Show latest ACC report\n"
     "  --show-usage               Show recorded provider token usage\n"

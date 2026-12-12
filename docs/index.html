@@ -22,7 +22,7 @@
 
   <main>
     <section class="hero">
-      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.2.0</div>
+      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.3.0</div>
       <h1>Compile with clarity.<br><span>Engineer with context.</span></h1>
       <p class="lede">ACC extends the familiar GCC/G++ command-line workflow with an optional AI agent for diagnostics, project understanding, source repair, and verification.</p>
       <div class="hero-actions">
@@ -37,8 +37,9 @@
           <p><b>$</b> a++ -std=c++20 -O2 -o app main.cpp</p>
           <p class="muted">G++-compatible C++ compilation</p>
           <p><b>$</b> acc -Aall -o main main.c</p>
-          <p><b>$</b> acc -Aall --build --build-system cmake --build-dir build</p>
-          <p class="success">[ACC] Diagnose → Understand → Repair → Verify</p>
+          <p><b>$</b> acc --check-api</p>
+          <p><b>$</b> acc -Aall --build --test --build-system auto</p>
+          <p class="success">[ACC] Diagnose → Repair → Build → Test → Verify</p>
         </div>
       </div>
       <div class="hero-foot"><span>GCC / G++ driver interface</span><span>AI is opt-in</span><span>Source changes are backed up</span></div>
@@ -74,21 +75,21 @@
         <article class="feature"><span class="feature-index">D</span><h3>Recovery history</h3><p>Keep backup sets, diffs, summaries, and rollback support for applied changes.</p></article>
         <article class="feature"><span class="feature-index">E</span><h3>Provider separation</h3><p>Keep provider settings outside repositories. AI is optional; compiler-only use needs no key.</p></article>
         <article class="feature"><span class="feature-index">F</span><h3>Termux first</h3><p>Developed and tested on Android ARM64 with a C++20 toolchain.</p></article>
-        <article class="feature"><span class="feature-index">G</span><h3>Project builds</h3><p>Build CMake, Ninja, and Make targets with compilation-database context and full-build verification.</p></article>
+        <article class="feature"><span class="feature-index">G</span><h3>Project builds</h3><p>Detect and build CMake, Ninja, Make, Meson, and Bazel projects, then opt in to their test runners.</p></article>
       </div>
     </section>
 
     <section class="section release">
       <div>
         <div class="eyebrow">03 / CURRENT RELEASE</div>
-        <h2>0.2.0 — Project-aware builds</h2>
-        <p>The second release adds CMake/Ninja/Make project builds, compilation-database context, strict model output, source-context patch allow-lists, and full-build verification.</p>
+        <h2>0.3.0 — Project validation</h2>
+        <p>ACC now loads a private project .env safely, probes the live provider, auto-detects five build systems, and can run project tests after every verification build.</p>
       </div>
       <div class="release-list">
         <div><span class="status done">Implemented</span><span>GCC/G++ argument forwarding</span></div>
-        <div><span class="status done">Implemented</span><span>Groq-compatible chat client</span></div>
+        <div><span class="status done">Implemented</span><span>Live Groq API and structured-response fallback</span></div>
         <div><span class="status done">Implemented</span><span>Patch validation and rollback</span></div>
-        <div><span class="status done">Implemented</span><span>Termux ARM64 build and tests</span></div>
+        <div><span class="status done">Implemented</span><span>Termux ARM64 build, tests, and project validation</span></div>
         <div><span class="status planned">Planned</span><span>LSP, deeper AST indexing, multi-agent orchestration</span></div>
       </div>
     </section>
@@ -101,6 +102,6 @@
     </section>
   </main>
 
-  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.2.0</span></footer>
+  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.3.0</span></footer>
 </body>
 </html>

@@ -10,9 +10,10 @@ struct CliOptions {
   std::vector<std::string> compiler_args;
   AgentMode mode{AgentMode::None};
   std::string prompt, focus, scope{"project"}, model, rollback_id;
-  std::string build_system{"cmake"}, build_dir{"build"}, target, build_config, database;
+  std::string build_system{"auto"}, build_dir{"build"}, target, build_config, database;
   int jobs{0};
   bool setup{false}, doctor{false}, init{false}, dry_run{false}, interactive{false};
+  bool check_api{false}, run_tests{false};
   bool no_ai{false}, backup{true}, diff{false}, history{false}, stats{false}, report{false};
   bool verbose{false}, show_usage{false}, help{false}, version{false}, offline{false};
   bool build_project{false};

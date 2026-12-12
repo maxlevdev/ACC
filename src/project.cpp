@@ -172,44 +172,81 @@ std::vector<std::filesystem::path> source_arguments(const std::vector<std::strin
   return result;
 }
 
+std::string resolved_build_system(const CliOptions& options) {
+  if (options.build_system != "auto") return options.build_system;
+  const auto root = project_root();
+  const auto build = std::filesystem::path(options.build_dir).is_absolute()
+      ? std::filesystem::path(options.build_dir) : root / options.build_dir;
+  if (std::filesystem::exists(build / "CMakeCache.txt") || std::filesystem::exists(root / "CMakeLists.txt"))
+    return "cmake";
+  if (std::filesystem::exists(build / "meson-private" / "coredata.dat") ||
+      std::filesystem::exists(root / "meson.build")) return "meson";
+  if (std::filesystem::exists(root / "MODULE.bazel") || std::filesystem::exists(root / "WORKSPACE.bazel") ||
+      std::filesystem::exists(root / "WORKSPACE") || std::filesystem::exists(root / "BUILD.bazel")) return "bazel";
+  if (std::filesystem::exists(build / "build.ninja")) return "ninja";
+  if (std::filesystem::exists(root / "Makefile") || std::filesystem::exists(root / "makefile")) return "make";
+  throw std::runtime_error("Could not detect a project build system. Select --build-system explicitly.");
+}
+
 std::vector<std::string> project_build_command(const CliOptions& options) {
   const auto build_path = std::filesystem::path(options.build_dir);
   const std::string build_dir = build_path.generic_string();
+  const auto system = resolved_build_system(options);
   std::vector<std::string> command;
-  if (options.build_system == "cmake") {
+  if (system == "cmake") {
     command = {"cmake", "--build", build_dir};
-    if (!options.target.empty()) {
-      command.push_back("--target");
-      command.push_back(options.target);
-    }
-    if (!options.build_config.empty()) {
-      command.push_back("--config");
-      command.push_back(options.build_config);
-    }
-    if (options.jobs > 0) {
-      command.push_back("--parallel");
-      command.push_back(std::to_string(options.jobs));
-    }
+    if (!options.target.empty()) { command.push_back("--target"); command.push_back(options.target); }
+    if (!options.build_config.empty()) { command.push_back("--config"); command.push_back(options.build_config); }
+    if (options.jobs > 0) { command.push_back("--parallel"); command.push_back(std::to_string(options.jobs)); }
     if (options.verbose) command.push_back("--verbose");
-  } else if (options.build_system == "ninja") {
+  } else if (system == "ninja") {
     command = {"ninja", "-C", build_dir};
-    if (options.jobs > 0) {
-      command.push_back("-j");
-      command.push_back(std::to_string(options.jobs));
-    }
+    if (options.jobs > 0) { command.push_back("-j"); command.push_back(std::to_string(options.jobs)); }
     if (!options.target.empty()) command.push_back(options.target);
     if (options.verbose) command.push_back("-v");
-  } else if (options.build_system == "make") {
+  } else if (system == "make") {
     command = {"make", "-C", build_dir};
-    if (options.jobs > 0) {
-      command.push_back("-j" + std::to_string(options.jobs));
-    }
+    if (options.jobs > 0) command.push_back("-j" + std::to_string(options.jobs));
     if (options.verbose) command.push_back("V=1");
     if (!options.target.empty()) command.push_back(options.target);
+  } else if (system == "meson") {
+    command = {"meson", "compile", "-C", build_dir};
+    if (options.jobs > 0) { command.push_back("--jobs"); command.push_back(std::to_string(options.jobs)); }
+    if (!options.target.empty()) command.push_back(options.target);
+    if (options.verbose) command.push_back("--verbose");
+  } else if (system == "bazel") {
+    command = {"bazel", "build"};
+    if (options.jobs > 0) command.push_back("--jobs=" + std::to_string(options.jobs));
+    if (!options.build_config.empty()) command.push_back("--config=" + options.build_config);
+    command.push_back(options.target.empty() ? "//..." : options.target);
+    if (options.verbose) command.push_back("--verbose_failures");
   } else {
-    throw std::runtime_error("Unsupported build system: " + options.build_system);
+    throw std::runtime_error("Unsupported build system: " + system);
   }
   return command;
+}
+
+std::vector<std::string> project_test_command(const CliOptions& options) {
+  const auto build_dir = std::filesystem::path(options.build_dir).generic_string();
+  const auto system = resolved_build_system(options);
+  if (system == "cmake") {
+    std::vector<std::string> command{"ctest", "--test-dir", build_dir, "--output-on-failure"};
+    if (!options.build_config.empty()) { command.push_back("--build-config"); command.push_back(options.build_config); }
+    if (options.jobs > 0) { command.push_back("--parallel"); command.push_back(std::to_string(options.jobs)); }
+    return command;
+  }
+  if (system == "ninja") return {"ninja", "-C", build_dir, "test"};
+  if (system == "make") return {"make", "-C", build_dir, "test"};
+  if (system == "meson") return {"meson", "test", "-C", build_dir, "--print-errorlogs"};
+  if (system == "bazel") {
+    std::vector<std::string> command{"bazel", "test"};
+    if (options.jobs > 0) command.push_back("--jobs=" + std::to_string(options.jobs));
+    if (!options.build_config.empty()) command.push_back("--config=" + options.build_config);
+    command.push_back(options.target.empty() ? "//..." : options.target);
+    if (options.verbose) command.push_back("--test_output=errors");
+    return command;
+  }
+  throw std::runtime_error("No test command is defined for build system: " + system);
 }
 
 std::string diagnostics_for(const std::string& compiler,

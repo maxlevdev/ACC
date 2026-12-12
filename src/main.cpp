@@ -131,7 +131,28 @@ ProcessResult run_project_build(const CliOptions& options) {
     for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
     std::cerr << '\n';
   }
-  return run_process(command, std::chrono::seconds(0), true);
+  auto build = run_process(command, std::chrono::seconds(0), true);
+  if (build.exit_code != 0 || !options.run_tests) return build;
+
+  std::cout << "[ACC] Running " << resolved_build_system(options) << " project tests...\n";
+  const auto test_command = project_test_command(options);
+  if (options.verbose) {
+    std::cerr << "[ACC] Test command:";
+    for (const auto& arg : test_command) std::cerr << ' ' << quote_for_display(arg);
+    std::cerr << '\n';
+  }
+  const auto tests = run_process(test_command, std::chrono::seconds(0), true);
+  build.exit_code = tests.exit_code;
+  build.timed_out = build.timed_out || tests.timed_out;
+  if (!tests.output.empty()) {
+    if (!build.output.empty()) build.output += '\n';
+    build.output += tests.output;
+  }
+  if (!tests.error.empty()) {
+    if (!build.error.empty()) build.error += '\n';
+    build.error += tests.error;
+  }
+  return build;
 }
 
 ProcessResult run_compiler_build(const std::string& compiler,
@@ -155,7 +176,7 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
   std::string diagnostics;
 
   if (options.build_project) {
-    std::cout << "[ACC] Running initial " << options.build_system << " project build...\n";
+    std::cout << "[ACC] Running initial " << resolved_build_system(options) << " project build...\n";
     const auto initial_build = run_project_build(options);
     emit_process_result(initial_build, true);
     diagnostic_exit = initial_build.exit_code;
@@ -234,7 +255,7 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
     context = collect_project_context(options);
 
     if (options.build_project) {
-      std::cout << "[ACC] Verifying complete " << options.build_system << " project build...\n";
+      std::cout << "[ACC] Verifying complete " << resolved_build_system(options) << " project build and tests...\n";
       const auto build = run_project_build(options);
       emit_process_result(build, true);
       diagnostic_exit = build.exit_code;
@@ -291,6 +312,20 @@ int main(int argc, char** argv) {
 
     if (options.setup) { run_setup(); return 0; }
     if (options.doctor) { doctor(load_config()); return 0; }
+    if (options.check_api) {
+      Config config = load_config();
+      CliOptions probe;
+      probe.mode = AgentMode::Review;
+      probe.model = options.model;
+      probe.prompt = "Perform a minimal connectivity probe. Return a one-sentence confirmation that the structured response channel works.";
+      const auto result = ask_agent(config, probe, {}, "ACC connectivity probe; no project source is included.", project_root());
+      record_usage(result, project_root(), "api-probe-" + timestamp_id());
+      std::cout << "[OK] Groq API request succeeded.\n"
+                << "Model: " << result.model_used << "\n"
+                << "Tokens: " << result.total_tokens << " (prompt " << result.prompt_tokens
+                << ", completion " << result.completion_tokens << ")\n";
+      return 0;
+    }
     if (options.init) { initialize_project(); return 0; }
 
     const auto root = project_root();
@@ -314,7 +349,7 @@ int main(int argc, char** argv) {
         for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
         std::cerr << '\n';
       }
-      const auto result = run_process(command, std::chrono::seconds(0), true);
+      const auto result = run_project_build(options);
       emit_process_result(result, true);
       return result.exit_code;
     }

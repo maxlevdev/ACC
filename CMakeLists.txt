@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ACC VERSION 0.2.0 LANGUAGES CXX)
+project(ACC VERSION 0.3.0 LANGUAGES CXX)
 option(ACC_BUILD_TESTS "Build ACC tests" ON)
 option(ACC_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 set(CMAKE_CXX_STANDARD 20)

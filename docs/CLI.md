@@ -1,4 +1,4 @@
-# CLI Reference — 0.2.0
+# CLI Reference — 0.3.0
 
 ## Driver aliases
 
@@ -10,17 +10,18 @@ ACC-owned options are consumed by ACC. Other arguments are forwarded. In particu
 ## Project build options
 
 - --build: run a project build; with an agent mode, build output drives the repair loop
-- --build-system cmake|ninja|make: select build tool (default cmake)
+- --build-system auto|cmake|ninja|make|meson|bazel: select or detect the build tool (default auto)
 - --build-dir DIR: build directory (default build)
 - --target NAME: optional build target
 - --config Debug|Release: CMake configuration
 - --jobs N: parallel jobs
 - --database PATH: explicit compile_commands.json; otherwise ACC checks the root and build directory
+- --test: run the project test suite after a successful build; requires --build
 
 Example:
 
     cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-    acc -Aall --build --build-system cmake --build-dir build --target app --jobs 4
+    acc -Aall --build --test --build-system auto --build-dir build --target app --jobs 4
 
 ## Agent modes
 
@@ -33,7 +34,7 @@ Example:
 - -Arefactor: prompt-guided refactoring
 - -Aopt: prompt-guided optimization
 - -Asec: read-only security review
-- -Atest: test proposals only
+- -Atest: propose test cases; use --build --test to run the project’s existing test suite
 - -Adoc: documentation proposals only
 
 ## Common options
@@ -52,6 +53,11 @@ Example:
 - --setup: configure API key
 - --init: create project metadata
 - --doctor: toolchain check
+- --check-api: live Groq API and structured-response probe
 - --stats: local history statistics
 - --report: latest ACC report
 - --show-usage: aggregate recorded prompt/completion token counts by model
+
+Project `.env` files are parsed as data, not sourced. ACC accepts only `GROQ_API_KEY` from a regular file owned by the current user with owner-only permissions (for example `chmod 600 .env`). Process environment variables take precedence over the project file, which takes precedence over the private user secret file.
+
+Project .env files are parsed as data, not sourced. ACC accepts only GROQ_API_KEY from a regular file owned by the current user with owner-only permissions (for example chmod 600 .env). Process environment variables take precedence over the project file, which takes precedence over the private user secret file.

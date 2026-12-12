@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — Project validation and provider reliability
+
+- Added secure `.env` loading for `GROQ_API_KEY`: only the named variable is parsed, only from a regular file owned by the current user with owner-only permissions; no shell evaluation is used.
+- Added `--check-api`, a live provider probe that exercises the configured model and the same strict structured-response parser used for agent tasks, with usage accounting.
+- Added automatic build-system detection and Meson/Bazel command support alongside CMake, Ninja, and Make.
+- Added explicit `--test` project validation after a successful build for CTest, Ninja, Make, Meson, and Bazel.
+- Integrated project test failures into the AI repair loop so a proposed patch is checked by the same build-and-test sequence.
+- Added unit coverage for dotenv precedence/permissions and Meson/Bazel build/test command generation.
+
+
 ## 0.2.0 — Project-aware build workflow
 
 - Added full project build execution through CMake, Ninja, and Make.

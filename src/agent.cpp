@@ -221,36 +221,76 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
   } else {
     request["response_format"] = {{"type", "json_object"}};
   }
-  std::string response_body;
-  CURL* curl = curl_easy_init();
-  if (curl == nullptr) throw std::runtime_error("Could not initialize libcurl");
-  const auto body = request.dump();
-  struct curl_slist* headers = nullptr;
-  headers = curl_slist_append(headers, "Content-Type: application/json");
-  const auto auth = "Authorization: Bearer " + key;
-  headers = curl_slist_append(headers, auth.c_str());
-  curl_easy_setopt(curl, CURLOPT_URL, config.endpoint.c_str());
-  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-  curl_easy_setopt(curl, CURLOPT_POST, 1L);
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response_body);
-  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT, static_cast<long>(config.timeout_seconds));
-  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-  const CURLcode code = curl_easy_perform(curl);
-  long http_status = 0;
-  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
-  curl_slist_free_all(headers);
-  curl_easy_cleanup(curl);
-  if (code != CURLE_OK) throw std::runtime_error(std::string("Groq request failed: ") + curl_easy_strerror(code));
+  auto send_request = [&](const json& payload) -> std::pair<long, std::string> {
+    std::string response_body;
+    CURL* curl = curl_easy_init();
+    if (curl == nullptr) throw std::runtime_error("Could not initialize libcurl");
+    const auto body = payload.dump();
+    struct curl_slist* headers = nullptr;
+    headers = curl_slist_append(headers, "Content-Type: application/json");
+    const auto auth = "Authorization: Bearer " + key;
+    headers = curl_slist_append(headers, auth.c_str());
+    curl_easy_setopt(curl, CURLOPT_URL, config.endpoint.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response_body);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, static_cast<long>(config.timeout_seconds));
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    const CURLcode code = curl_easy_perform(curl);
+    long http_status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    if (code != CURLE_OK) throw std::runtime_error(std::string("Groq request failed: ") + curl_easy_strerror(code));
+    return {http_status, std::move(response_body)};
+  };
+
+  bool used_json_fallback = false;
+  auto [http_status, response_body] = send_request(request);
   json response = json::parse(response_body, nullptr, false);
+  auto provider_error = [&](const json& payload, const std::string& raw) {
+    std::string detail = "Provider returned an error";
+    if (!payload.is_discarded() && payload.is_object() && payload.contains("error")) {
+      const auto& error = payload["error"];
+      if (error.is_object() && error.contains("message") && error["message"].is_string())
+        detail = error["message"].get<std::string>();
+      else if (error.is_string()) detail = error.get<std::string>();
+    } else if (payload.is_discarded() && !raw.empty()) {
+      detail = raw.substr(0, 1000);
+    }
+    return redact_sensitive_content(detail);
+  };
   if (http_status < 200 || http_status >= 300) {
-    std::string detail = response.is_discarded() ? response_body : response.value("error", json::object()).value("message", "Provider returned an error");
-    throw std::runtime_error("Groq HTTP " + std::to_string(http_status) + ": " + detail);
+    const auto detail = provider_error(response, response_body);
+    std::string lower = detail;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const bool schema_validation_error =
+        (lower.find("validate json") != std::string::npos ||
+         lower.find("schema") != std::string::npos ||
+         lower.find("expected json") != std::string::npos);
+    if (model == "openai/gpt-oss-20b" || model == "openai/gpt-oss-120b") {
+      if (schema_validation_error) {
+        // A provider-side structured-output validator can reject a generated completion.
+        // Retry once in JSON mode, then enforce the full ACC contract locally below.
+        json fallback = request;
+        fallback["response_format"] = {{"type", "json_object"}};
+        fallback["messages"][0]["content"] = fallback["messages"][0]["content"].get<std::string>() +
+          " Return one valid JSON object with exactly three properties: summary (string), patches (array), and notes (array). "
+          "For read-only modes, patches must be an empty array. Do not include any other properties.";
+        std::tie(http_status, response_body) = send_request(fallback);
+        response = json::parse(response_body, nullptr, false);
+        used_json_fallback = true;
+      }
+    }
+    if (http_status < 200 || http_status >= 300)
+      throw std::runtime_error("Groq HTTP " + std::to_string(http_status) + ": " + provider_error(response, response_body));
   }
   if (response.is_discarded()) throw std::runtime_error("Groq returned invalid JSON");
   const auto content = response.at("choices").at(0).at("message").at("content");
@@ -259,8 +299,14 @@ AgentResult ask_agent(const Config& config, const CliOptions& options,
   json parsed = json::parse(text, nullptr, false);
   if (parsed.is_discarded() || !parsed.is_object())
     throw std::runtime_error("Agent response was not valid JSON. No changes were applied.");
+  if (!parsed.contains("summary") || !parsed["summary"].is_string() ||
+      !parsed.contains("patches") || !parsed["patches"].is_array() ||
+      !parsed.contains("notes") || !parsed["notes"].is_array() || parsed.size() != 3)
+    throw std::runtime_error("Agent response did not satisfy the ACC result contract. No changes were applied.");
   AgentResult result;
   result.model_used = response.value("model", model);
+  if (used_json_fallback)
+    result.notes.push_back("Provider rejected strict structured output for this completion; ACC retried once in JSON mode and validated the response locally.");
   if (response.contains("usage") && response["usage"].is_object()) {
     const auto& usage = response["usage"];
     if (usage.contains("prompt_tokens") && usage["prompt_tokens"].is_number_integer())

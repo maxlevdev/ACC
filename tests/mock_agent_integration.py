@@ -41,18 +41,32 @@ def main() -> int:
         "Keep the program minimal. Use standard C.\n", encoding="utf-8"
     )
 
+    request_count = [0]
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
             request = json.loads(self.rfile.read(length))
+            request_count[0] += 1
             assert request["model"] == "openai/gpt-oss-20b"
-            assert request["response_format"]["type"] == "json_schema"
-            assert request["response_format"]["json_schema"]["strict"] is True
             assert request["reasoning_effort"] == "medium"
             serialized = json.dumps(request)
             assert "gsk_abcdefghijklmnopqrstuvwxyz" not in serialized
             assert "[REDACTED" in serialized
             assert "A tiny C project" in serialized
+            if request_count[0] == 1:
+                assert request["response_format"]["type"] == "json_schema"
+                assert request["response_format"]["json_schema"]["strict"] is True
+                body = json.dumps({"error": {"message": "Failed to validate JSON. Please adjust your prompt."}}).encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            assert request_count[0] == 2
+            assert request["response_format"]["type"] == "json_object"
+            assert "exactly three properties" in request["messages"][0]["content"]
             response = {
                 "choices": [{
                     "message": {
@@ -114,6 +128,7 @@ def main() -> int:
             raise AssertionError(
                 f"Agent repair failed ({result.returncode})\n{result.stdout}\n{result.stderr}"
             )
+        assert "retried once in JSON mode" in result.stdout
         executable = subprocess.run(
             [str(project / "repaired")],
             cwd=project,
@@ -124,6 +139,7 @@ def main() -> int:
         )
         assert executable.returncode == 0
         assert "ACC mock-agent repaired this file." in executable.stdout
+        assert request_count[0] == 2, "strict output failure must trigger exactly one JSON fallback request"
 
         history = subprocess.run(
             [acc, "--history"], cwd=project, env=env,
@@ -143,7 +159,13 @@ def main() -> int:
         )
         assert rollback.returncode == 0, rollback.stderr
         assert source.read_text(encoding="utf-8") == original
-        print("ACC mock agent integration passed: redaction, context, patch, compile, run, history, rollback.")
+        report = subprocess.run(
+            [acc, "--report"], cwd=project, env=env,
+            text=True, capture_output=True, timeout=5, check=False,
+        )
+        # The fallback is surfaced as an execution note; usage still counts one completed task.
+        assert "Fixed the undefined identifier" in report.stdout
+        print("ACC mock agent integration passed: strict-to-JSON fallback, redaction, context, patch, compile, run, history, rollback.")
         return 0
     finally:
         server.shutdown()

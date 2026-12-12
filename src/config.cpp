@@ -8,6 +8,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace acc {
 namespace {
@@ -110,8 +111,44 @@ void run_setup() {
   std::cout << "API key saved to " << path.string() << "\n";
 }
 
+namespace {
+std::string project_dotenv_api_key() {
+  const auto path = std::filesystem::current_path() / ".env";
+  struct stat info{};
+  if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
+      info.st_uid != ::geteuid() || (info.st_mode & 0077) != 0 || info.st_size < 0 || info.st_size > 16'384)
+    return {};
+
+  std::ifstream in(path);
+  if (!in) return {};
+  std::string line;
+  while (std::getline(in, line)) {
+    line = trim(std::move(line));
+    if (line.empty() || line.front() == '#') continue;
+    if (line.rfind("export ", 0) == 0) line = trim(line.substr(7));
+    const auto equal = line.find('=');
+    if (equal == std::string::npos || trim(line.substr(0, equal)) != "GROQ_API_KEY") continue;
+    std::string value = trim(line.substr(equal + 1));
+    if (value.size() >= 2 &&
+        ((value.front() == '"' && value.back() == '"') ||
+         (value.front() == '\'' && value.back() == '\''))) {
+      value = value.substr(1, value.size() - 2);
+    } else {
+      const auto comment = value.find(" #");
+      if (comment != std::string::npos) value.resize(comment);
+      value = trim(std::move(value));
+    }
+    if (value.find_first_of("\r\n") == std::string::npos && value.find('\0') == std::string::npos) return value;
+    return {};
+  }
+  return {};
+}
+}
+
 std::string load_api_key() {
   if (const char* env = std::getenv("GROQ_API_KEY"); env != nullptr && *env != '\0') return env;
+  const auto dotenv_key = project_dotenv_api_key();
+  if (!dotenv_key.empty()) return dotenv_key;
   return trim(read_text_file(secret_file_path(), 4096));
 }
 }

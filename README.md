@@ -2,7 +2,7 @@
 
 An AI-assisted C/C++ compilation system built around GCC and G++.
 
-**Status: 0.2.0 — project-aware build workflow.** ACC provides GCC/G++-compatible drivers, full CMake/Ninja/Make build orchestration, compilation-database context, a Groq-compatible agent, bounded source patches, backups, rollback, and full-build verification. It does not claim full C/C++ semantic understanding or guaranteed correctness.
+**Status: 0.3.0 — multi-build project validation.** ACC provides GCC/G++-compatible drivers, CMake/Ninja/Make/Meson/Bazel orchestration, automatic build-system detection, compilation-database context, safe private `.env` key loading, a live Groq API probe, bounded source patches, backups, rollback, and optional project-test verification. It does not claim full C/C++ semantic understanding or guaranteed correctness.
 
 ## Design
 
@@ -22,7 +22,7 @@ Dependencies: C++20 compiler, CMake 3.20+, libcurl, nlohmann/json, and Git.
     ctest --test-dir build --output-on-failure
     ./scripts/install.sh
 
-CTest runs unit tests plus offline mock-provider integrations for single-file and full CMake project repair. They cover context redaction, compilation-database parsing, strict JSON Schema requests, patch previews, compiler verification, history, usage accounting, and rollback. The tests use local loopback servers and do not contact Groq.
+CTest runs unit tests plus offline mock-provider integrations for single-file and full CMake project repair. Unit tests also cover private `.env` parsing and build/test command generation for Meson and Bazel. They cover context redaction, compilation-database parsing, strict JSON Schema requests, patch previews, compiler verification, history, usage accounting, and rollback. The tests use local loopback servers and do not contact Groq.
 
 The install script runs the test suite and refuses to overwrite an existing acc or a++ command. For a deliberate upgrade, use `ACC_FORCE_INSTALL=1 ./scripts/install.sh`; the old command paths are renamed with a timestamped `.backup.*` suffix first.
 
@@ -38,9 +38,11 @@ On the Termux environment used to validate ACC 0.1.0, the gcc and g++ command na
 
     acc --setup
     acc --doctor
+    acc --check-api
     acc --init
-    acc --build --build-system cmake --build-dir build --target app --jobs 4
-    acc -Aall --build --build-system cmake --build-dir build --target app --jobs 4
+    acc --build --build-system auto --build-dir build --target app --jobs 4
+    acc --build --test --build-system auto --build-dir build --jobs 4
+    acc -Aall --build --test --build-system auto --build-dir build --target app --jobs 4
     acc -Aall -o main main.c
     acc -A.bak -o main main.c
     acc -Acmt source.c
@@ -60,12 +62,13 @@ On the Termux environment used to validate ACC 0.1.0, the gcc and g++ command na
 
 ACC can run a complete project build directly or use that build as the agent's diagnostic and verification loop:
 
-    acc --build --build-system cmake --build-dir build --target app --jobs 4
-    acc -Aall --build --build-system cmake --build-dir build --target app --jobs 4
+    acc --build --build-system auto --build-dir build --target app --jobs 4
+    acc --build --test --build-system auto --build-dir build --jobs 4
+    acc -Aall --build --test --build-system auto --build-dir build --target app --jobs 4
     acc -Areview --build --build-system ninja --build-dir out
     acc -Afix --build --build-system make --build-dir build --target app
 
-Supported build systems are CMake, Ninja, and Make. The build is launched as an argv vector, not through a shell. --config is forwarded for CMake multi-configuration builds. The compilation database is auto-detected in the project root or selected build directory; pass --database PATH to select another file. CMake can generate it with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON.
+Supported build systems are CMake, Ninja, Make, Meson, and Bazel. `--build-system auto` detects a project marker or configured build directory; an explicit build-system selection remains available. The build and test commands are launched as argv vectors, not through a shell. `--test` runs the project test target only after a successful build; it is opt-in because project test targets execute project-controlled code. --config is forwarded for CMake multi-configuration builds. The compilation database is auto-detected in the project root or selected build directory; pass --database PATH to select another file. CMake can generate it with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON.
 
 For AI edits, ACC loads at most 12 relevant translation units from the compilation database. Patches are accepted only for existing source/header files included in the context sent to the model. Every applied patch is followed by the same full project build command.
 
@@ -90,7 +93,7 @@ ACC-specific options are parsed before forwarding remaining arguments. GCC/G++ o
 
 ## First-run setup
 
-Run acc --setup. The setup creates configuration under ~/.config/acc/ and prompts for a Groq API key without echoing it. The key is stored separately with owner-only permissions. Alternatively, set GROQ_API_KEY in the environment.
+Run acc --setup. The setup creates configuration under ~/.config/acc/ and prompts for a Groq API key without echoing it. The key is stored separately with owner-only permissions. Alternatively, set GROQ_API_KEY in the process environment or place it in a project-root `.env` file with mode 600. ACC reads only the GROQ_API_KEY assignment from `.env`; it never evaluates shell syntax. Process environment takes priority over `.env`, which takes priority over the user secret file. `acc --check-api` makes a small live request using the configured model and validates the structured response path.
 
 Configuration:
 - ~/.config/acc/config.toml
@@ -110,14 +113,14 @@ ACC recognizes AGENT.md, README.md, CMakeLists.txt, Makefile, and compile_comman
 - Patch size and file count are bounded. Proposed diffs are previewed before dry-run completion or interactive approval.
 - Backups are created before source changes.
 - AI-generated code is never executed automatically.
-- Tests are not run automatically by the agent in this release.
+- Tests run only when the user explicitly supplies `--test`; ACC does not infer whether a project test target is safe or meaningful.
 - Source is sent to the configured provider only when an AI mode is explicitly requested.
 
 ## Current limitations
 
 - Diagnostic parsing relies on compiler text output and may vary by compiler and locale. Project builds provide full build-system output; compilation database entries provide compiler flags and translation-unit context.
 - Agent patches must be valid JSON; malformed responses are rejected.
-- Linux/Android Termux POSIX is the first target; Windows is not supported yet. Build orchestration currently supports CMake, Ninja, and Make.
+- Linux/Android Termux POSIX is the first target; Windows is not supported yet. Build orchestration supports CMake, Ninja, Make, Meson, and Bazel; auto-detection is based on common project markers and may require an explicit `--build-system` in unusual monorepos.
 - ACC does not replace Make, CMake, Ninja, linkers, debuggers, or static-analysis tools.
 - A clean compile does not prove program correctness.
 - An LLM cannot fully prove C++ semantics, race freedom, or security.
