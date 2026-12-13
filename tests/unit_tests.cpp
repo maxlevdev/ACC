@@ -2,6 +2,7 @@
 #include "acc/cli.hpp"
 #include "acc/config.hpp"
 #include "acc/project.hpp"
+#include "acc/process.hpp"
 #include "acc/util.hpp"
 #include <algorithm>
 #include <cassert>
@@ -64,6 +65,27 @@ int main() {
     auto options = parse({"acc", "-Aall", "--focus", "src/main.c"});
     assert(options.compiler_args.size() == 1);
     assert(options.compiler_args.front() == "src/main.c");
+  }
+  {
+    auto options = parse({"acc", "--build", "--timeout", "45"});
+    assert(options.timeout_seconds == 45);
+  }
+  {
+    bool invalid_timeout_rejected = false;
+    try { (void)parse({"acc", "--timeout", "0"}); }
+    catch (const std::exception&) { invalid_timeout_rejected = true; }
+    assert(invalid_timeout_rejected);
+  }
+  {
+    bool force_without_rollback_rejected = false;
+    try { (void)parse({"acc", "--rollback-force"}); }
+    catch (const std::exception&) { force_without_rollback_rejected = true; }
+    assert(force_without_rollback_rejected);
+  }
+  {
+    auto options = parse({"acc", "--rollback", "20261214-010101-123", "--rollback-force"});
+    assert(options.rollback_id == "20261214-010101-123");
+    assert(options.rollback_force);
   }
   {
     auto options = parse({"acc", "--build", "--build-system", "ninja",
@@ -133,6 +155,23 @@ int main() {
   }
 
   assert(acc::timestamp_id().size() >= 18);
+  assert(acc::sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  {
+    const auto shell = acc::find_executable("sh");
+    assert(!shell.empty());
+    const auto capped = acc::run_process({shell, "-c", "printf '1234567890'; printf 'abcdefghij' >&2"},
+                                         std::chrono::seconds(3), false, 4);
+    assert(capped.exit_code == 0);
+    assert(capped.output == "7890");
+    assert(capped.error == "ghij");
+    assert(capped.output_truncated);
+    const auto timed = acc::run_process({shell, "-c", "sleep 5"}, std::chrono::seconds(1));
+    assert(timed.timed_out);
+    assert(timed.exit_code == 124);
+    const auto inherited_pipe = acc::run_process({shell, "-c", "sleep 5 & exit 0"},
+                                                std::chrono::seconds(1));
+    assert(inherited_pipe.timed_out);
+  }
   assert(acc::quote_for_display("a'b") == "'a'\\''b'");
   assert(acc::comments_only_change("int main(){return 0;}\n",
                                    "int main(){return 0;} // explanation\n"));
@@ -157,6 +196,40 @@ int main() {
   acc::rollback_latest(temp, "unit-test");
   assert(acc::read_text_file(source) == "int answer(void) { return 1; }\n");
 
+  // A later user edit must never be silently overwritten by a normal rollback.
+  acc::write_text_file_atomic(source, "int answer(void) { return 3; }\n");
+  acc::apply_patches(patch, temp, true, "conflict-test", allowed_sources);
+  acc::write_text_file_atomic(source, "int answer(void) { return 99; }\n");
+  bool rollback_conflict_rejected = false;
+  try { acc::rollback_latest(temp, "conflict-test"); }
+  catch (const std::exception& error) {
+    rollback_conflict_rejected = std::string(error.what()).find("No files were changed") != std::string::npos;
+  }
+  assert(rollback_conflict_rejected);
+  assert(acc::read_text_file(source) == "int answer(void) { return 99; }\n");
+  acc::rollback_latest(temp, "conflict-test", true);
+  assert(acc::read_text_file(source) == "int answer(void) { return 3; }\n");
+
+  // Rollback preflights all files: one conflict must not restore only part of a set.
+  const auto second_source = temp / "second.cpp";
+  acc::write_text_file_atomic(second_source, "int second() { return 4; }\n");
+  acc::AgentResult multi_patch;
+  multi_patch.summary = "Multi-file transaction test";
+  multi_patch.patches.push_back({"sample.c", "int answer(void) { return 5; }\n"});
+  multi_patch.patches.push_back({"second.cpp", "int second() { return 6; }\n"});
+  const std::vector<std::filesystem::path> multi_allowed{source, second_source};
+  acc::apply_patches(multi_patch, temp, true, "multi-conflict-test", multi_allowed);
+  acc::write_text_file_atomic(second_source, "int second() { return 99; }\n");
+  bool multi_conflict_rejected = false;
+  try { acc::rollback_latest(temp, "multi-conflict-test"); }
+  catch (const std::exception&) { multi_conflict_rejected = true; }
+  assert(multi_conflict_rejected);
+  assert(acc::read_text_file(source) == "int answer(void) { return 5; }\n");
+  assert(acc::read_text_file(second_source) == "int second() { return 99; }\n");
+  acc::rollback_latest(temp, "multi-conflict-test", true);
+  assert(acc::read_text_file(source) == "int answer(void) { return 3; }\n");
+  assert(acc::read_text_file(second_source) == "int second() { return 4; }\n");
+
   bool traversal_rejected = false;
   try {
     acc::AgentResult unsafe;
@@ -166,7 +239,7 @@ int main() {
     traversal_rejected = true;
   }
   assert(traversal_rejected);
-  assert(acc::read_text_file(source) == "int answer(void) { return 1; }\n");
+  assert(acc::read_text_file(source) == "int answer(void) { return 3; }\n");
 
   const auto unlisted = temp / "unlisted.c";
   acc::write_text_file_atomic(unlisted, "int untouched(void) { return 7; }\n");

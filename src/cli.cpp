@@ -71,6 +71,15 @@ CliOptions parse_cli(int argc, char** argv) {
     else if (arg == "--model") options.model = take_value(i, arg);
     else if (arg == "-pmt") options.prompt = take_value(i, arg);
     else if (arg.rfind("-pmt=", 0) == 0) options.prompt = arg.substr(5);
+    else if (arg == "--rollback-force") options.rollback_force = true;
+    else if (arg == "--timeout") {
+      const auto value = take_value(i, arg);
+      std::size_t consumed = 0;
+      try { options.timeout_seconds = std::stoi(value, &consumed); }
+      catch (...) { throw std::runtime_error("--timeout requires a positive integer number of seconds"); }
+      if (consumed != value.size() || options.timeout_seconds < 1 || options.timeout_seconds > 86400)
+        throw std::runtime_error("--timeout must be between 1 and 86400 seconds");
+    }
     else if (arg == "--rollback") {
       options.rollback_id = "latest";
       if (i + 1 < argc && argv[i + 1][0] != '-') options.rollback_id = argv[++i];
@@ -96,6 +105,8 @@ CliOptions parse_cli(int argc, char** argv) {
       options.build_system != "ninja" && options.build_system != "make" &&
       options.build_system != "meson" && options.build_system != "bazel")
     throw std::runtime_error("Invalid --build-system. Use auto, cmake, ninja, make, meson, or bazel.");
+  if (options.rollback_force && options.rollback_id.empty())
+    throw std::runtime_error("--rollback-force requires --rollback [ID]");
   if (options.run_tests && !options.build_project)
     throw std::runtime_error("--test requires --build so ACC can run the selected project test suite.");
   if (options.mode != AgentMode::None && options.compiler_args.empty() && !options.focus.empty())
@@ -105,10 +116,15 @@ CliOptions parse_cli(int argc, char** argv) {
   return options;
 }
 
-void print_version() { std::cout << "ACC 0.3.0 (Agent + CC)\n"; }
+void print_version() {
+#ifndef ACC_VERSION
+#define ACC_VERSION "0.4.0"
+#endif
+  std::cout << "ACC " << ACC_VERSION << " (Agent + CC)\n";
+}
 void print_help(const std::string& invoked_as) {
   std::cout <<
-    "ACC — Agent + CC, version 0.3.0\n\n"
+    "ACC — Agent + CC, version " ACC_VERSION "\n\n"
     "Usage: " << invoked_as << " [ACC options] [GCC/G++ options] source...\n\n"
     "Compiler driver:\n"
     "  acc ...                    GCC-compatible C driver\n"
@@ -121,6 +137,7 @@ void print_help(const std::string& invoked_as) {
     "  --target NAME              Build a specific target\n"
     "  --config NAME              Build-system configuration (CMake config or Bazel config name)\n"
     "  --jobs N                   Parallel build jobs\n"
+    "  --timeout SECONDS          Stop compiler/build/test process groups after this time\n"
     "  --test                     Run project tests after a successful build\n"
     "  --database PATH            Explicit compile_commands.json path\n\n"
     "Agent modes:\n"
@@ -145,7 +162,8 @@ void print_help(const std::string& invoked_as) {
     "  --backup / --no-backup     Control source backups\n"
     "  --diff                     Show the latest recorded diff\n"
     "  --history                  Show AI change history\n"
-    "  --rollback [ID]            Restore latest or selected backup\n"
+    "  --rollback [ID]            Restore latest or selected backup (integrity checked)\n"
+    "  --rollback-force           Override changed-file/legacy-backup conflict checks\n"
     "  --no-ai                    Run only the compiler driver\n"
     "  --offline                  Disable AI and run compiler only\n\n"
     "Environment:\n"

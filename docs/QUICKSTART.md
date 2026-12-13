@@ -7,7 +7,7 @@ ACC provides two command aliases:
 
 ## 1. Install dependencies on Termux
 
-    pkg install clang cmake ninja libcurl nlohmann-json git
+    pkg install clang cmake ninja libcurl openssl nlohmann-json git
 
 ## 2. Build and install
 
@@ -45,6 +45,7 @@ For a CMake project, configure once with a compilation database and run the proj
 
     cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     acc --build --build-system cmake --build-dir build --target app --jobs 4
+    acc --build --timeout 900 --build-system cmake --build-dir build
     acc -Aall --build --build-system cmake --build-dir build --target app --jobs 4
 
 ACC reads the compilation database from the build directory, previews the proposed diff, and only allows changes to source files included in the context request.
@@ -53,7 +54,7 @@ ACC reads the compilation database from the build directory, previews the propos
     acc -Areview examples/hello.c
     acc -pmt "Explain the ownership and lifetime assumptions" examples/hello.cpp
 
-For a no-write preview, add --dry-run. Use --interactive to approve patches before application. ACC keeps a source backup for changes by default.
+For a no-write preview, add --dry-run. Use --interactive to approve patches before application. ACC keeps a source backup for changes by default. New backups include SHA-256 fingerprints; rollback refuses to overwrite files changed since the patch. Only after reviewing a conflict should you use `acc --rollback ID --rollback-force`.
 
 ## 6. Inspect and restore
 

@@ -399,12 +399,19 @@ void apply_patches(const AgentResult& result, const std::filesystem::path& root,
   const auto backup_root = root / ".acc" / "backups" / session_id;
   const auto history_root = root / ".acc" / "history";
   std::filesystem::create_directories(history_root);
-  json manifest = {{"id", session_id}, {"summary", result.summary}, {"files", json::array()}};
+  json manifest = {{"schema_version", 2}, {"id", session_id},
+                   {"summary", result.summary}, {"files", json::array()},
+                   {"integrity", json::object()}};
   std::ostringstream diff;
   for (const auto& item : pending) {
+    const auto relative = item.relative.generic_string();
     if (make_backup) write_text_file_atomic(backup_root / item.relative, item.before);
-    manifest["files"].push_back(item.relative.generic_string());
-    diff << make_diff(item.before, item.after, item.relative.generic_string());
+    manifest["files"].push_back(relative);
+    manifest["integrity"][relative] = {
+      {"before_sha256", sha256_hex(item.before)},
+      {"after_sha256", sha256_hex(item.after)}
+    };
+    diff << make_diff(item.before, item.after, relative);
   }
   if (make_backup) write_text_file_atomic(backup_root / "manifest.json", manifest.dump(2));
 
@@ -425,7 +432,7 @@ void apply_patches(const AgentResult& result, const std::filesystem::path& root,
   }
 }
 
-void rollback_latest(const std::filesystem::path& root, const std::string& id) {
+void rollback_latest(const std::filesystem::path& root, const std::string& id, bool force) {
   const auto backup_base = root / ".acc" / "backups";
   if (!std::filesystem::exists(backup_base)) throw std::runtime_error("No ACC backups found.");
   std::vector<std::filesystem::path> dirs;
@@ -437,20 +444,88 @@ void rollback_latest(const std::filesystem::path& root, const std::string& id) {
     if (id.empty() || id == "latest" || dir.filename() == id) { selected = dir; break; }
   }
   if (selected.empty()) throw std::runtime_error("Requested backup was not found.");
+
   const auto manifest_path = selected / "manifest.json";
   const auto manifest = json::parse(read_text_file(manifest_path), nullptr, false);
-  if (manifest.is_discarded() || !manifest.contains("files") || !manifest["files"].is_array())
+  if (manifest.is_discarded() || !manifest.is_object() ||
+      !manifest.contains("files") || !manifest["files"].is_array())
     throw std::runtime_error("Backup manifest is missing or invalid.");
+
+  struct RestoreEntry {
+    std::filesystem::path relative;
+    std::filesystem::path target;
+    std::string backup_content;
+    std::string current_content;
+  };
+  std::vector<RestoreEntry> restore;
+  std::vector<std::string> conflicts;
+  const json integrity = manifest.value("integrity", json::object());
+
+  // Preflight every file before changing any of them. A conflict or corrupt
+  // backup therefore cannot leave a partially restored project.
   for (const auto& item : manifest["files"]) {
-    if (!item.is_string()) continue;
+    if (!item.is_string()) throw std::runtime_error("Backup manifest contains an invalid file path.");
     const std::filesystem::path relative(item.get<std::string>());
-    const auto source = safe_existing_target(root, relative);
+    const auto target = safe_existing_target(root, relative);
     const auto backup = selected / relative;
-    if (!std::filesystem::is_regular_file(backup)) throw std::runtime_error("Backup file missing: " + relative.string());
-    write_text_file_atomic(source, read_text_file(backup, 1'000'001));
-    std::cout << "Restored " << relative.string() << '\n';
+    const auto backup_status = std::filesystem::symlink_status(backup);
+    if (std::filesystem::is_symlink(backup_status) || !std::filesystem::is_regular_file(backup_status))
+      throw std::runtime_error("Backup file is missing or not a regular file: " + relative.string());
+    if (std::filesystem::file_size(backup) > 1'000'000 || std::filesystem::file_size(target) > 1'000'000)
+      throw std::runtime_error("Rollback file exceeds the 1 MB safety limit: " + relative.string());
+
+    const auto backup_content = read_text_file(backup, 1'000'001);
+    const auto current_content = read_text_file(target, 1'000'001);
+    const auto key = relative.generic_string();
+    const bool has_hashes = integrity.is_object() && integrity.contains(key) &&
+                            integrity[key].is_object() &&
+                            integrity[key].contains("before_sha256") &&
+                            integrity[key]["before_sha256"].is_string() &&
+                            integrity[key].contains("after_sha256") &&
+                            integrity[key]["after_sha256"].is_string();
+    if (!has_hashes) {
+      conflicts.push_back(key + " (legacy backup: no integrity metadata)");
+    } else {
+      const auto before_hash = integrity[key]["before_sha256"].get<std::string>();
+      const auto after_hash = integrity[key]["after_sha256"].get<std::string>();
+      if (sha256_hex(backup_content) != before_hash)
+        throw std::runtime_error("Backup integrity check failed: " + key);
+      if (sha256_hex(current_content) != after_hash)
+        conflicts.push_back(key + " (file changed after ACC patch)");
+    }
+    restore.push_back({relative, target, backup_content, current_content});
   }
-  std::cout << "Rollback completed from " << selected.filename().string() << "\n";
+
+  if (!conflicts.empty() && !force) {
+    std::ostringstream message;
+    message << "Rollback refused: " << conflicts.size()
+            << " file(s) no longer match the recorded ACC result. No files were changed.\n";
+    for (const auto& conflict : conflicts) message << "  - " << conflict << '\n';
+    message << "Review the current files, then use --rollback-force only if overwriting them is intentional.";
+    throw std::runtime_error(message.str());
+  }
+
+  std::size_t restored = 0;
+  try {
+    for (const auto& item : restore) {
+      write_text_file_atomic(item.target, item.backup_content);
+      ++restored;
+    }
+  } catch (...) {
+    for (std::size_t i = 0; i < restored; ++i) {
+      try { write_text_file_atomic(restore[i].target, restore[i].current_content); }
+      catch (...) {
+        std::cerr << "ACC: emergency rollback recovery failed for "
+                  << restore[i].relative.string() << '\n';
+      }
+    }
+    throw;
+  }
+
+  for (const auto& item : restore) std::cout << "Restored " << item.relative.string() << '\n';
+  std::cout << "Rollback completed from " << selected.filename().string();
+  if (force && !conflicts.empty()) std::cout << " (forced; " << conflicts.size() << " conflict(s) overridden)";
+  std::cout << "\n";
 }
 
 std::string latest_diff(const std::filesystem::path& root) {

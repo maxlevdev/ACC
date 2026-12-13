@@ -1,4 +1,5 @@
 #include "acc/util.hpp"
+#include <openssl/evp.h>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -72,5 +73,16 @@ std::string quote_for_display(std::string_view value) {
 }
 std::string basename_of(std::string_view path) {
   return std::filesystem::path(path).filename().string();
+}
+std::string sha256_hex(std::string_view value) {
+  unsigned char digest[EVP_MAX_MD_SIZE]{};
+  unsigned int digest_length = 0;
+  if (EVP_Digest(value.empty() ? "" : value.data(), value.size(), digest, &digest_length, EVP_sha256(), nullptr) != 1)
+    throw std::runtime_error("OpenSSL could not calculate SHA-256");
+  std::ostringstream out;
+  out << std::hex << std::setfill('0');
+  for (unsigned int i = 0; i < digest_length; ++i)
+    out << std::setw(2) << static_cast<unsigned int>(digest[i]);
+  return out.str();
 }
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — Conflict-safe recovery and bounded execution
+
+- Added SHA-256 pre/post-content fingerprints to new backup manifests.
+- Changed rollback to preflight every file and reject changed targets before restoring any file; `--rollback-force` provides an explicit override for reviewed conflicts and legacy backups.
+- Added per-process `--timeout` (1–86400 seconds) for compiler, project build, and test subprocesses, including process-group termination when descendants retain output pipes.
+- Bounded captured stdout/stderr to 2 MiB per stream while preserving live terminal streaming; truncation is reported.
+- Added regression tests for rollback conflicts, forced rollback, SHA-256, timeout cleanup, and output capture bounds.
+- Added OpenSSL Crypto as the SHA-256 implementation dependency.
+
 ## 0.3.0 — Project validation and provider reliability
 
 - Added secure `.env` loading for `GROQ_API_KEY`: only the named variable is parsed, only from a regular file owned by the current user with owner-only permissions; no shell evaluation is used.

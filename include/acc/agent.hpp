@@ -13,7 +13,8 @@ std::string preview_patches(const AgentResult& result, const std::filesystem::pa
 void apply_patches(const AgentResult& result, const std::filesystem::path& root,
                    bool make_backup, const std::string& session_id,
                    const std::vector<std::filesystem::path>& allowed_paths);
-void rollback_latest(const std::filesystem::path& root, const std::string& id = {});
+void rollback_latest(const std::filesystem::path& root, const std::string& id = {},
+                     bool force = false);
 std::string latest_diff(const std::filesystem::path& root);
 std::string history_report(const std::filesystem::path& root);
 void record_usage(const AgentResult& result, const std::filesystem::path& root,

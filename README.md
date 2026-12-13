@@ -2,7 +2,7 @@
 
 An AI-assisted C/C++ compilation system built around GCC and G++.
 
-**Status: 0.3.0 — multi-build project validation.** ACC provides GCC/G++-compatible drivers, CMake/Ninja/Make/Meson/Bazel orchestration, automatic build-system detection, compilation-database context, safe private `.env` key loading, a live Groq API probe, bounded source patches, backups, rollback, and optional project-test verification. It does not claim full C/C++ semantic understanding or guaranteed correctness.
+**Status: 0.4.0 — conflict-safe recovery and bounded process execution.** ACC provides GCC/G++-compatible drivers, CMake/Ninja/Make/Meson/Bazel orchestration, automatic build-system detection, compilation-database context, private `.env` key loading, a live Groq API probe, bounded source patches, SHA-256-verified rollback, process-group timeouts, bounded log capture, and optional project-test verification. It does not claim full C/C++ semantic understanding or guaranteed correctness.
 
 ## Design
 
@@ -14,15 +14,15 @@ An AI-assisted C/C++ compilation system built around GCC and G++.
 
 ## Build on Termux
 
-Dependencies: C++20 compiler, CMake 3.20+, libcurl, nlohmann/json, and Git.
+Dependencies: C++20 compiler, CMake 3.20+, libcurl, OpenSSL Crypto, nlohmann/json, and Git.
 
-    pkg install clang cmake ninja libcurl nlohmann-json git
+    pkg install clang cmake ninja libcurl openssl nlohmann-json git
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     cmake --build build
     ctest --test-dir build --output-on-failure
     ./scripts/install.sh
 
-CTest runs unit tests plus offline mock-provider integrations for single-file and full CMake project repair. Unit tests also cover private `.env` parsing and build/test command generation for Meson and Bazel. They cover context redaction, compilation-database parsing, strict JSON Schema requests, patch previews, compiler verification, history, usage accounting, and rollback. The tests use local loopback servers and do not contact Groq.
+CTest runs unit tests plus offline mock-provider integrations for single-file and full CMake project repair. Unit tests cover private `.env` parsing, build/test command generation for Meson and Bazel, SHA-256 manifests, rollback conflict rejection/force behavior, timeout cleanup, output capture limits, context redaction, compilation-database parsing, strict JSON Schema requests, patch previews, compiler verification, history, and usage accounting. The mock-provider tests use local loopback servers and do not contact Groq.
 
 The install script runs the test suite and refuses to overwrite an existing acc or a++ command. For a deliberate upgrade, use `ACC_FORCE_INSTALL=1 ./scripts/install.sh`; the old command paths are renamed with a timestamped `.backup.*` suffix first.
 
@@ -42,6 +42,7 @@ On the Termux environment used to validate ACC 0.1.0, the gcc and g++ command na
     acc --init
     acc --build --build-system auto --build-dir build --target app --jobs 4
     acc --build --test --build-system auto --build-dir build --jobs 4
+    acc --build --timeout 900 --build-system auto --build-dir build
     acc -Aall --build --test --build-system auto --build-dir build --target app --jobs 4
     acc -Aall -o main main.c
     acc -A.bak -o main main.c
@@ -56,6 +57,8 @@ On the Termux environment used to validate ACC 0.1.0, the gcc and g++ command na
     acc --history
     acc --show-usage
     acc --rollback
+    acc --rollback session-id
+    acc --rollback session-id --rollback-force  # intentional overwrite after conflict review
     acc --no-ai -Wall -Wextra main.c
 
 ## Project build mode
@@ -64,6 +67,7 @@ ACC can run a complete project build directly or use that build as the agent's d
 
     acc --build --build-system auto --build-dir build --target app --jobs 4
     acc --build --test --build-system auto --build-dir build --jobs 4
+    acc --build --timeout 900 --build-system auto --build-dir build
     acc -Aall --build --test --build-system auto --build-dir build --target app --jobs 4
     acc -Areview --build --build-system ninja --build-dir out
     acc -Afix --build --build-system make --build-dir build --target app
@@ -107,11 +111,13 @@ ACC recognizes AGENT.md, README.md, CMakeLists.txt, Makefile, and compile_comman
 
 ## Safety boundaries
 
-- Compiler processes are invoked directly, never through a shell; normal compile commands stream stdout/stderr separately and have no ACC-imposed wall-clock timeout.
+- Compiler processes are invoked directly, never through a shell; normal compile commands stream stdout/stderr separately. They have no time limit unless `--timeout` is supplied.
 - AI patches are limited to relative C/C++ source/header paths inside the project root and to files explicitly included in the model context.
 - Symlinks and path traversal are rejected.
 - Patch size and file count are bounded. Proposed diffs are previewed before dry-run completion or interactive approval.
-- Backups are created before source changes.
+- Backups are created before source changes. Each new manifest stores SHA-256 fingerprints of the pre-patch and post-patch contents. Normal rollback verifies every target before restoring any file and refuses to overwrite files changed since the ACC patch.
+- `--rollback-force` is an explicit override for changed files or legacy backups that predate integrity metadata. Review those files first. The hash check detects drift; it is not a digital signature or protection against a malicious local user changing both a backup and its manifest.
+- Process output is streamed live and captured separately with a 2 MiB per-stream tail cap. This bounds diagnostic memory use; truncation is reported. An explicit `--timeout` terminates the spawned process group after a grace period. AI-mode syntax diagnostics use the same explicit timeout, or a 120-second safety limit when none is supplied.
 - AI-generated code is never executed automatically.
 - Tests run only when the user explicitly supplies `--test`; ACC does not infer whether a project test target is safe or meaningful.
 - Source is sent to the configured provider only when an AI mode is explicitly requested.

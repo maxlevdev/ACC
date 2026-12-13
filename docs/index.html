@@ -22,7 +22,7 @@
 
   <main>
     <section class="hero">
-      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.3.0</div>
+      <div class="eyebrow"><span class="dot"></span> AGENT + CC <span class="divider">/</span> VERSION 0.4.0</div>
       <h1>Compile with clarity.<br><span>Engineer with context.</span></h1>
       <p class="lede">ACC extends the familiar GCC/G++ command-line workflow with an optional AI agent for diagnostics, project understanding, source repair, and verification.</p>
       <div class="hero-actions">
@@ -82,13 +82,14 @@
     <section class="section release">
       <div>
         <div class="eyebrow">03 / CURRENT RELEASE</div>
-        <h2>0.3.0 — Project validation</h2>
+        <h2>0.4.0 — Safe recovery and bounded execution</h2>
         <p>ACC now loads a private project .env safely, probes the live provider, auto-detects five build systems, and can run project tests after every verification build.</p>
       </div>
       <div class="release-list">
         <div><span class="status done">Implemented</span><span>GCC/G++ argument forwarding</span></div>
         <div><span class="status done">Implemented</span><span>Live Groq API and structured-response fallback</span></div>
-        <div><span class="status done">Implemented</span><span>Patch validation and rollback</span></div>
+        <div><span class="status done">Implemented</span><span>SHA-256 conflict-safe rollback</span></div>
+        <div><span class="status done">Implemented</span><span>Process timeouts and bounded output capture</span></div>
         <div><span class="status done">Implemented</span><span>Termux ARM64 build, tests, and project validation</span></div>
         <div><span class="status planned">Planned</span><span>LSP, deeper AST indexing, multi-agent orchestration</span></div>
       </div>
@@ -102,6 +103,6 @@
     </section>
   </main>
 
-  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.3.0</span></footer>
+  <footer><span>ACC — Agent + CC</span><span>Independent compiler tooling project · 0.4.0</span></footer>
 </body>
 </html>

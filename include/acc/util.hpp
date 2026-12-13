@@ -13,4 +13,5 @@ void write_text_file_atomic(const std::filesystem::path& path, std::string_view 
 void set_private_permissions(const std::filesystem::path& path);
 std::string quote_for_display(std::string_view value);
 std::string basename_of(std::string_view path);
+std::string sha256_hex(std::string_view value);
 }

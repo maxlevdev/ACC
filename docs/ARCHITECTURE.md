@@ -18,7 +18,7 @@ ACC is a compiler driver, not a replacement compiler. Its no-agent path passes c
 ## Modules
 
 - cli: ACC options and GCC argument pass-through
-- process: POSIX fork/exec, separate live stdout/stderr streaming, optional process-group timeout; ordinary compiler invocations have no ACC-imposed timeout
+- process: POSIX fork/exec, separate live stdout/stderr streaming, optional process-group timeout; the last 2 MiB of each stream are captured while live output continues streaming; commands remain unlimited unless `--timeout` is supplied, and AI syntax diagnostics default to 120 seconds
 - config: TOML-like configuration and private key handling
 - project: source discovery, compile_commands.json parsing, CMake/Ninja/Make/Meson/Bazel command construction and auto-detection, explicit test-suite execution, context bounds, compiler diagnostics
 - agent: Groq chat completion, schema parsing, patch validation

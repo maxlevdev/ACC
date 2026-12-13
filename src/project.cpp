@@ -125,7 +125,8 @@ std::string combine_process_output(const ProcessResult& result) {
   std::string combined = result.error;
   if (!result.error.empty() && !result.output.empty()) combined += '\n';
   combined += result.output;
-  if (result.timed_out) combined += "\nACC: process timed out.\n";
+  if (result.timed_out) combined += "\nACC: process timed out and its process group was terminated.\n";
+  if (result.output_truncated) combined += "\nACC: captured process output was truncated at the per-stream limit.\n";
   return combined;
 }
 }
@@ -251,7 +252,8 @@ std::vector<std::string> project_test_command(const CliOptions& options) {
 
 std::string diagnostics_for(const std::string& compiler,
                             const std::vector<std::string>& args,
-                            int* exit_code) {
+                            int* exit_code,
+                            std::chrono::seconds timeout) {
   std::vector<std::string> command{compiler};
   const auto separator = std::find(args.begin(), args.end(), "--");
   command.insert(command.end(), args.begin(), separator);
@@ -260,7 +262,7 @@ std::string diagnostics_for(const std::string& compiler,
   command.emplace_back("-fdiagnostics-color=never");
   command.emplace_back("-fsyntax-only");
   command.insert(command.end(), separator, args.end());
-  const auto result = run_process(command, std::chrono::seconds(120));
+  const auto result = run_process(command, timeout);
   if (exit_code != nullptr) *exit_code = result.exit_code;
   return combine_process_output(result);
 }

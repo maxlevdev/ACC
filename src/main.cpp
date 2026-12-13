@@ -5,6 +5,7 @@
 #include "acc/project.hpp"
 #include "acc/util.hpp"
 #include <cstdlib>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -17,7 +18,8 @@ void emit_process_result(const ProcessResult& result, bool already_streamed = fa
     if (!result.output.empty()) std::cout << result.output;
     if (!result.error.empty()) std::cerr << result.error << '\n';
   }
-  if (result.timed_out) std::cerr << "ACC: process timed out.\n";
+  if (result.timed_out) std::cerr << "ACC: process timed out and its process group was terminated.\n";
+  if (result.output_truncated) std::cerr << "ACC: captured output exceeded the per-stream limit; full output was still streamed to the terminal when enabled.\n";
 }
 
 std::string selected_compiler(const CliOptions& options, const Config& config) {
@@ -120,8 +122,29 @@ std::string process_diagnostics(const ProcessResult& result) {
   std::string text = result.error;
   if (!result.error.empty() && !result.output.empty()) text += '\n';
   text += result.output;
-  if (result.timed_out) text += "\nACC: process timed out.\n";
+  if (result.timed_out) text += "\nACC: process timed out and its process group was terminated.\n";
+  if (result.output_truncated) text += "\nACC: captured process output was truncated at the per-stream limit.\n";
   return text;
+}
+
+void append_captured_tail(std::string& destination, const std::string& addition,
+                          bool& truncated, std::size_t limit = 2 * 1024 * 1024) {
+  if (addition.empty()) return;
+  if (limit == 0) {
+    truncated = true;
+    destination.clear();
+    return;
+  }
+  if (addition.size() >= limit) {
+    if (addition.size() > limit || !destination.empty()) truncated = true;
+    destination.assign(addition.end() - static_cast<std::ptrdiff_t>(limit), addition.end());
+    return;
+  }
+  destination += addition;
+  if (destination.size() > limit) {
+    destination.erase(0, destination.size() - limit);
+    truncated = true;
+  }
 }
 
 ProcessResult run_project_build(const CliOptions& options) {
@@ -131,7 +154,8 @@ ProcessResult run_project_build(const CliOptions& options) {
     for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
     std::cerr << '\n';
   }
-  auto build = run_process(command, std::chrono::seconds(0), true);
+  const auto timeout = std::chrono::seconds(options.timeout_seconds);
+  auto build = run_process(command, timeout, true);
   if (build.exit_code != 0 || !options.run_tests) return build;
 
   std::cout << "[ACC] Running " << resolved_build_system(options) << " project tests...\n";
@@ -141,25 +165,27 @@ ProcessResult run_project_build(const CliOptions& options) {
     for (const auto& arg : test_command) std::cerr << ' ' << quote_for_display(arg);
     std::cerr << '\n';
   }
-  const auto tests = run_process(test_command, std::chrono::seconds(0), true);
+  const auto tests = run_process(test_command, timeout, true);
   build.exit_code = tests.exit_code;
   build.timed_out = build.timed_out || tests.timed_out;
+  build.output_truncated = build.output_truncated || tests.output_truncated;
   if (!tests.output.empty()) {
-    if (!build.output.empty()) build.output += '\n';
-    build.output += tests.output;
+    if (!build.output.empty()) append_captured_tail(build.output, "\n", build.output_truncated);
+    append_captured_tail(build.output, tests.output, build.output_truncated);
   }
   if (!tests.error.empty()) {
-    if (!build.error.empty()) build.error += '\n';
-    build.error += tests.error;
+    if (!build.error.empty()) append_captured_tail(build.error, "\n", build.output_truncated);
+    append_captured_tail(build.error, tests.error, build.output_truncated);
   }
   return build;
 }
 
 ProcessResult run_compiler_build(const std::string& compiler,
-                                 const std::vector<std::string>& args) {
+                                 const std::vector<std::string>& args,
+                                 int timeout_seconds) {
   std::vector<std::string> command{compiler};
   command.insert(command.end(), args.begin(), args.end());
-  return run_process(command, std::chrono::seconds(0), true);
+  return run_process(command, std::chrono::seconds(timeout_seconds), true);
 }
 
 bool is_mutating_mode(AgentMode mode) {
@@ -182,7 +208,8 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
     diagnostic_exit = initial_build.exit_code;
     diagnostics = process_diagnostics(initial_build);
   } else {
-    diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit);
+    diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit,
+                                  std::chrono::seconds(options.timeout_seconds > 0 ? options.timeout_seconds : 120));
   }
 
   const bool mutating = is_mutating_mode(options.mode);
@@ -219,7 +246,7 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
       report += "No patch was proposed. Initial verification exit: " + std::to_string(diagnostic_exit) + "\n";
       save_report(root, session, report);
       if (options.build_project) return diagnostic_exit;
-      const auto build = run_compiler_build(compiler, options.compiler_args);
+      const auto build = run_compiler_build(compiler, options.compiler_args, options.timeout_seconds);
       emit_process_result(build, true);
       return build.exit_code;
     }
@@ -267,10 +294,11 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
         return 0;
       }
     } else {
-      diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit);
+      diagnostics = diagnostics_for(compiler, options.compiler_args, &diagnostic_exit,
+                                  std::chrono::seconds(options.timeout_seconds > 0 ? options.timeout_seconds : 120));
       if (diagnostic_exit == 0) {
         std::cout << "[ACC] Running final GCC/G++ compile command...\n";
-        const auto build = run_compiler_build(compiler, options.compiler_args);
+        const auto build = run_compiler_build(compiler, options.compiler_args, options.timeout_seconds);
         emit_process_result(build, true);
         if (build.exit_code == 0) {
           std::cout << "[ACC] Verified: compiler command completed successfully.\n";
@@ -289,7 +317,7 @@ int run_agent_workflow(const CliOptions& options, const Config& config, const st
   std::cout << "[ACC] Repair limit reached. Running final verification.\n";
   ProcessResult final_build;
   if (options.build_project) final_build = run_project_build(options);
-  else final_build = run_compiler_build(compiler, options.compiler_args);
+  else final_build = run_compiler_build(compiler, options.compiler_args, options.timeout_seconds);
   emit_process_result(final_build, true);
   report += "Repair limit reached. Final build exit: " + std::to_string(final_build.exit_code) + "\n";
   save_report(root, session, report);
@@ -329,7 +357,7 @@ int main(int argc, char** argv) {
     if (options.init) { initialize_project(); return 0; }
 
     const auto root = project_root();
-    if (!options.rollback_id.empty()) { rollback_latest(root, options.rollback_id); return 0; }
+    if (!options.rollback_id.empty()) { rollback_latest(root, options.rollback_id, options.rollback_force); return 0; }
     if (options.diff) { std::cout << latest_diff(root); return 0; }
     if (options.history) { std::cout << history_report(root); return 0; }
     if (options.stats) { print_stats(root); return 0; }
@@ -364,7 +392,7 @@ int main(int argc, char** argv) {
         for (const auto& arg : command) std::cerr << ' ' << quote_for_display(arg);
         std::cerr << '\n';
       }
-      const auto result = run_process(command, std::chrono::seconds(0), true);
+      const auto result = run_process(command, std::chrono::seconds(options.timeout_seconds), true);
       emit_process_result(result, true);
       return result.exit_code;
     }
